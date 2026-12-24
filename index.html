@@ -2139,14 +2139,19 @@ btn.onclick=async()=>{
 function startTrading(myName){
   const me=session.user.id;
   const make=(t,text,fn)=>{const e=document.createElement(t);if(text!==undefined)e.textContent=text;if(fn){e.type="button";e.className="btn";e.onclick=fn;}return e;};
-  const dlg=make("dialog");dlg.id="trade";
-  const css=make("style","#trade{width:min(520px,94vw);max-height:88vh;overflow:auto;background:#0e2016;color:#e8f5ec;border:2px solid #3ee68a;border-radius:18px;padding:18px}#trade::backdrop{background:#000b}#trade div{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:6px 0}#trade input{width:90px;background:#040c07;color:#ffd23f;border:1px solid #3ee68a;border-radius:8px;padding:6px}");
-  document.head.append(css);document.body.append(dlg);
-  let online={},offers=[],composing=false,room=null,timer=null;
+  const dlg=make("dialog"),pop=make("aside");dlg.id="trade";pop.id="tpop";
+  const css=make("style","#trade{margin:auto;width:min(520px,94vw);max-height:92vh;overflow:auto;background:#0e2016;color:#e8f5ec;border:2px solid #3ee68a;border-radius:18px;padding:18px}#trade.wide{width:min(960px,96vw);max-width:96vw}#trade::backdrop{background:#000b}#trade div{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:6px 0}#trade input{width:90px;background:#040c07;color:#ffd23f;border:1px solid #3ee68a;border-radius:8px;padding:6px}#tpop{position:fixed;right:14px;bottom:14px;z-index:60;display:grid;gap:8px;width:min(300px,90vw)}#tpop div{background:#0e2016;color:#e8f5ec;border:2px solid #3ee68a;border-radius:14px;padding:12px;box-shadow:0 8px 24px #000b}#tpop button{margin:8px 8px 0 0}#trade .tbig{justify-content:center;text-align:center;font-size:clamp(1.3rem,5vw,2.2rem);font-weight:900;color:#04140a;background:#ffd23f;border-radius:12px;padding:10px;min-height:1.4em}#trade .tbig:empty{display:none}");
+  document.head.append(css);document.body.append(dlg,pop);
+  let online={},offers=[],room=null,timer=null;
+  const seen=new Set();
   const open=tradeTab;
-  open.onclick=()=>{leave();composing=false;dlg.classList.remove("wide");render();dlg.showModal();};
   const row=(text,...btns)=>{const d=make("div");d.append(make("span",text),...btns);return d;};
-  const list=(cards,c)=>[...Object.entries(cards).map(([k,n])=>n+"× "+k),...(c?[c+" Credits"]:[])].join(", ")||"nichts";
+  const call=async(fn,args)=>{const {error}=await db.rpc(fn,args);if(error)alert(error.message);return !error;};
+  const other=t=>t.from_id===me?t.to_name:t.from_name;
+  const show=()=>{if(!dlg.open)dlg.showModal();};
+  function leave(){clearInterval(timer);room=null;dlg.classList.remove("wide");}
+  dlg.addEventListener("close",leave);
+  open.onclick=()=>{leave();render();show();};
 
   async function sync(){
     const {data:f}=await db.from("saves").select("data").eq("user_id",me).maybeSingle();
@@ -2155,145 +2160,126 @@ function startTrading(myName){
       showBalance();collection();saved=JSON.stringify(snapshot());
     }
   }
+  const respond=async(t,yes)=>{await call("trade_respond",{p_id:t.id,p_accept:yes});await poll();};
+  const cancel=async t=>{await call("trade_answer",{p_id:t.id,p_accept:false});await poll();};
   async function poll(){
-    const {data,error}=await db.from("trades").select("*").eq("status","open");
+    const {data,error}=await db.from("trades").select("*").in("status",["request","open"]);
     await sync();
     if(error)return;
-    const changed=JSON.stringify(data)!==JSON.stringify(offers);
+    const changed=JSON.stringify(data.map(t=>[t.id,t.status]))!==JSON.stringify(offers.map(t=>[t.id,t.status]));
     offers=data;
-    const n=offers.filter(t=>t.to_id===me).length;
-    open.textContent="🤝 Handel"+(n?" ("+n+")":"");
-    if(changed&&dlg.open&&!composing)render();
+    const incoming=offers.filter(t=>t.status==="request"&&t.to_id===me);
+    open.textContent="🤝 Handel"+(incoming.length?" ("+incoming.length+")":"");
+    if(changed){
+      // Anfragen unten rechts anzeigen
+      pop.replaceChildren(...incoming.map(t=>{const d=make("div");d.append(make("b",t.from_name+" möchte mit dir handeln"),make("br"),
+        make("button","Annehmen",()=>respond(t,true)),make("button","Ablehnen",()=>respond(t,false)));return d;}));
+      if(dlg.open&&!room)render();
+    }
+    // Angenommen: bei beiden öffnet sich das Handelsfenster
+    const fresh=offers.find(t=>t.status==="open"&&!seen.has(t.id));
+    if(fresh&&!room){seen.add(fresh.id);openRoom(fresh);}
   }
-  async function answer(id,yes){
-    await save();
-    const {error}=await db.rpc("trade_answer",{p_id:id,p_accept:yes});
-    if(error)alert(error.message);
-    await poll();render();
-  }
-  function leave(){clearInterval(timer);room=null;}
-  dlg.addEventListener("close",leave);
   function render(){
     if(room)return;
-    dlg.classList.remove("wide");
     dlg.replaceChildren(make("h2","Handel"),make("h3","Anfragen"));
     offers.forEach(t=>{
-      const mine=t.from_id===me;
-      dlg.append(row(mine?"An "+t.to_name+": du gibst "+list(t.give,t.give_c)+" und bekommst "+list(t.want,t.want_c)
-        :t.from_name+" gibt dir "+list(t.give,t.give_c)+" und will "+list(t.want,t.want_c),
-        ...(mine?[make("button","Zurückziehen",()=>answer(t.id,false))]
-          :[make("button","Ablehnen",()=>answer(t.id,false))]),make("button","Öffnen",()=>openRoom(t))));
+      if(t.status==="open")dlg.append(row("Laufender Handel mit "+other(t),make("button","Öffnen",()=>openRoom(t))));
+      else if(t.from_id===me)dlg.append(row("Warte auf "+t.to_name+" …",make("button","Zurückziehen",()=>cancel(t))));
+      else dlg.append(row(t.from_name+" möchte handeln",make("button","Annehmen",()=>respond(t,true)),make("button","Ablehnen",()=>respond(t,false))));
     });
     if(!offers.length)dlg.append(make("p","Keine offenen Anfragen."));
     dlg.append(make("h3","Online"));
     const others=Object.entries(online).filter(([id])=>id!==me);
-    others.forEach(([id,p])=>dlg.append(row("🟢 "+p[0].name,make("button","Anfrage senden",()=>compose(id,p[0].name)))));
+    others.forEach(([id,p])=>dlg.append(row("🟢 "+p[0].name,make("button","Anfrage senden",async()=>{
+      await save();
+      if(await call("trade_request",{p_to:id,p_from_name:myName,p_to_name:p[0].name})){await poll();render();}
+    }))));
     if(!others.length)dlg.append(make("p","Gerade ist sonst niemand online."));
     dlg.append(make("button","Schließen",()=>dlg.close()));
   }
-  async function compose(id,name){
-    composing=true;
-    await save();
-    const {data:theirs,error}=await db.rpc("player_cards",{p_id:id});
-    if(error||!theirs){composing=false;alert("Karten konnten nicht geladen werden.");return;}
-    const [give,want]=panels(name,[...owned],theirs,[{},0],[{},0]);
-    dlg.append(make("button","Senden",async()=>{
-      const [g,gc]=give(),[w,wc]=want();
-      if(!Object.keys(g).length&&!Object.keys(w).length&&!gc&&!wc)return alert("Wähle zuerst etwas aus.");
-      if(gc>balance)return alert("So viele Credits hast du nicht.");
-      const {error:e}=await db.rpc("trade_offer",{p_to:id,p_from_name:myName,p_to_name:name,p_give:g,p_give_c:gc,p_want:w,p_want_c:wc});
-      if(e)return alert(e.message);
-      composing=false;await poll();
-      const t=offers.filter(o=>o.from_id===me&&o.to_id===id).sort((x,y)=>y.id-x.id)[0];
-      if(t)openRoom(t);else render();
-    }),make("button","Zurück",()=>{composing=false;render();}));
-  }
-  function panels(name,mineCards,theirs,mineSel,theirSel,changed){
-    dlg.replaceChildren(make("h2","Handel mit "+name));dlg.classList.add("wide");
-    const boxes=make("section");boxes.className="tbox";dlg.append(boxes);
-    const side=(title,cards,[sel,c])=>{
-      const col=make("article"),grid=make("section"),picked={...sel};grid.className="tgrid";
-      cards.forEach(([k,n])=>{
-        const a=art.find(x=>x[0]===k),b=make("button"),tag=make("small");b.type="button";b.title=k;
-        if(a){const img=make("img");img.src=a[3];img.alt=k;b.append(img);}else b.append(make("span",k));
-        b.append(tag);
-        const show=()=>{const v=picked[k]||0;tag.textContent=v+"/"+n;b.classList.toggle("sel",v>0);};show();
-        // jeder Klick legt eine Karte mehr dazu, nach der letzten wieder 0
-        b.onclick=()=>{const v=((picked[k]||0)+1)%(n+1);if(v)picked[k]=v;else delete picked[k];show();if(changed)changed();};
-        grid.append(b);
-      });
-      const credits=make("input"),foot=make("label");credits.type="number";credits.min=0;credits.placeholder="0";if(c)credits.value=c;
-      if(changed)credits.oninput=changed;
-      foot.append(credits,make("span","Credits"));
-      col.append(make("h3",title),grid,foot);boxes.append(col);
-      return ()=>[{...picked},Math.max(0,Math.floor(+credits.value||0))];
-    };
-    const give=side("Du gibst",mineCards,mineSel),want=side(name+" gibt",theirs,theirSel);
-    dlg.append(make("p","Karte antippen, um sie auszuwählen. Mehrmals tippen für mehrere."));
-    return [give,want];
-  }
-  // Offener Handel: beide können ändern, beide müssen bestätigen
+  const tile=(k,label)=>{
+    const a=art.find(x=>x[0]===k),b=make("button"),tag=make("small",label);b.type="button";b.title=k;
+    if(a){const img=make("img");img.src=a[3];img.alt=k;b.append(img);}else b.append(make("span",k));
+    b.append(tag);return [b,tag];
+  };
+  // Das Handelsfenster: links dein Angebot, rechts das des anderen (nur ansehen)
   async function openRoom(t){
-    leave();composing=true;
-    const mine=t.from_id===me,id=mine?t.to_id:t.from_id,name=mine?t.to_name:t.from_name;
+    leave();
+    const mine=t.from_id===me,name=other(t);
+    const r=room={id:t.id,version:0,okMine:false,okOther:false,lock:0,busy:false,dirty:null};
     await save();
-    const {data:theirs,error}=await db.rpc("player_cards",{p_id:id});
-    if(error||!theirs){composing=false;alert("Karten konnten nicht geladen werden.");return;}
-    const r=room={id:t.id,version:0,okOther:false,okMine:false,lock:0,busy:false,dirty:null};
-    let status,confirmBtn;
+    if(room!==r)return;
+    seen.add(t.id);
+    const picked={...(mine?t.give:t.want)};
+    dlg.replaceChildren(make("h2","Handel mit "+name));dlg.classList.add("wide");
+    const big=make("div");big.className="tbig";
+    const boxes=make("section");boxes.className="tbox";dlg.append(big,boxes);
+    const side=title=>{
+      const col=make("article"),grid=make("section"),foot=make("label"),credits=make("input");grid.className="tgrid";
+      credits.type="number";credits.min=0;credits.placeholder="0";foot.append(credits,make("span","Credits"));
+      col.append(make("h3",title),grid,foot);boxes.append(col);return {grid,credits};
+    };
+    const my=side("Dein Angebot"),their=side("Angebot von "+name);
+    their.credits.readOnly=true;
+    my.credits.value=(mine?t.give_c:t.want_c)||"";
     const paint=()=>{
       const wait=Math.ceil((r.lock-Date.now())/1000);
-      confirmBtn.disabled=r.okMine||wait>0||r.busy||!!r.dirty;
-      confirmBtn.textContent=r.okMine?"✔ Bestätigt":wait>0?"Bestätigen ("+wait+")":"Bestätigen";
-      status.textContent=r.okMine?"Warte auf "+name+" …":r.okOther?"✔ "+name+" hat bestätigt.":"Noch nicht bestätigt. Prüfe alles genau.";
+      ok.disabled=r.okMine||wait>0||r.busy||!!r.dirty;
+      ok.textContent=r.okMine?"✔ Akzeptiert":wait>0?"Akzeptieren ("+wait+")":"Akzeptieren";
+      const text=r.okOther?"✔ "+name.toUpperCase()+" HAT AKZEPTIERT!":r.okMine?"Du hast akzeptiert. Warte auf "+name+" …":"";
+      if(big.textContent!==text)big.textContent=text;
     };
-    const draw=t=>{
-      const g=[t.give,t.give_c],w=[t.want,t.want_c];
-      const [give,want]=panels(name,[...owned],theirs,mine?g:w,mine?w:g,()=>{
-        clearTimeout(r.dirty);r.okMine=r.okOther=false;r.dirty=setTimeout(send,400);paint();
-      });
-      async function send(){
-        if(room!==r)return;
-        const [a,ac]=give(),[b,bc]=want();
-        r.busy=true;
-        const {data,error:e}=await db.rpc("trade_change",{p_id:r.id,p_version:r.version,p_give:mine?a:b,p_give_c:mine?ac:bc,p_want:mine?b:a,p_want_c:mine?bc:ac});
-        r.busy=false;r.dirty=null;
-        if(e){alert(e.message);r.version=0;}else r.version=data;
-        if(room===r)paint();
-      }
-      status=make("p");
-      confirmBtn=make("button","Bestätigen",async()=>{
-        r.busy=true;paint();await save();
-        const {error:e}=await db.rpc("trade_confirm",{p_id:r.id,p_version:r.version});
-        r.busy=false;
-        if(e)alert(e.message);
-        await tick();
-      });
-      dlg.append(status,confirmBtn,make("button","Handel abbrechen",async()=>{leave();composing=false;await answer(t.id,false);}),
-        make("button","Zurück",()=>{leave();composing=false;render();}));
-    };
+    async function send(){
+      if(room!==r)return;
+      r.busy=true;
+      await call("trade_set",{p_id:r.id,p_cards:picked,p_credits:Math.min(balance,Math.max(0,Math.floor(+my.credits.value||0)))});
+      r.busy=false;r.dirty=null;await tick();
+    }
+    const changed=()=>{clearTimeout(r.dirty);r.okMine=r.okOther=false;r.dirty=setTimeout(send,400);paint();};
+    my.credits.oninput=changed;
+    [...owned].forEach(([k,n])=>{
+      const [b,tag]=tile(k,"");
+      const mark=()=>{const v=picked[k]||0;tag.textContent=v+"/"+n;b.classList.toggle("sel",v>0);};mark();
+      b.onclick=()=>{const v=((picked[k]||0)+1)%(n+1);if(v)picked[k]=v;else delete picked[k];mark();changed();};
+      my.grid.append(b);
+    });
+    const ok=make("button","Akzeptieren",async()=>{
+      r.busy=true;paint();await save();
+      await call("trade_confirm",{p_id:r.id,p_version:r.version});
+      r.busy=false;await tick();
+    });
+    dlg.append(make("p","Tippe links Karten an, um sie anzubieten."),ok,
+      make("button","Ablehnen",async()=>{leave();await cancel(t);render();}),
+      make("button","Minimieren",()=>dlg.close()));
     async function tick(){
       if(room!==r||r.busy||r.dirty)return;
       const {data:n}=await db.from("trades").select("*").eq("id",r.id).maybeSingle();
       if(room!==r||r.busy||r.dirty||!n)return;
       if(n.status!=="open"){
-        leave();composing=false;await poll();render();
-        alert(n.status==="done"?"Handel abgeschlossen!":"Der Handel wurde abgebrochen.");return;
+        leave();await poll();render();
+        alert(n.status==="done"?"Handel abgeschlossen!":"Der Handel wurde abgelehnt.");return;
       }
       const redraw=n.version!==r.version,okOther=mine?n.to_ok:n.from_ok;
-      if(redraw){if(r.version)r.lock=Date.now()+3000;r.version=n.version;draw(n);}
-      // 3 Sekunden Sperre, sobald der andere bestätigt
+      if(redraw){
+        if(r.version)r.lock=Date.now()+3000;
+        r.version=n.version;
+        their.grid.replaceChildren(...Object.entries(mine?n.want:n.give).map(([k,v])=>{const [b]=tile(k,"×"+v);b.classList.add("sel");return b;}));
+        their.credits.value=(mine?n.want_c:n.give_c)||"";
+      }
+      // 3 Sekunden Sperre, sobald der andere akzeptiert
       if(okOther&&(!r.okOther||redraw))r.lock=Date.now()+3000;
       r.okOther=okOther;r.okMine=mine?n.from_ok:n.to_ok;paint();
     }
-    await tick();
+    show();paint();await tick();
+    if(room!==r)return;
     let count=0;
-    timer=setInterval(()=>{if(room!==r)return;if(confirmBtn)paint();if(++count%4===0)tick();},250);
+    timer=setInterval(()=>{paint();if(++count%4===0)tick();},250);
   }
   const ch=db.channel("online",{config:{presence:{key:me}}});
-  ch.on("presence",{event:"sync"},()=>{online=ch.presenceState();if(dlg.open&&!composing)render();})
+  ch.on("presence",{event:"sync"},()=>{online=ch.presenceState();if(dlg.open&&!room)render();})
     .subscribe(s=>{if(s==="SUBSCRIBED")ch.track({name:myName});});
-  poll();setInterval(poll,4000);
+  poll();setInterval(poll,2000);
 }
 
 db.auth.onAuthStateChange((_,s)=>{if(s&&session)session=s;}); // erneuerte Anmeldung übernehmen
