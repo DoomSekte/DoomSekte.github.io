@@ -102,16 +102,32 @@ nav{background:#0e2016}
 .coin{z-index:2}
 .coin.toss{animation:toss 1.2s ease-in-out;z-index:3}
 @keyframes toss{50%{transform:translate(-50%,-220%) scale(1.3)}}
-.helper{position:absolute;z-index:1;width:3.6%;min-width:22px;transform:translate(-50%,10%);pointer-events:none;transition:left 1.2s linear,top 1.2s linear}
-.helper svg{display:block;width:100%}
+.helper{position:absolute;z-index:1;width:6%;min-width:34px;transform:translate(-50%,10%);pointer-events:none;transition:left 1.2s cubic-bezier(.35,.1,.65,.9),top 1.2s cubic-bezier(.35,.1,.65,.9)}
+.helper svg{display:block;width:100%;position:relative}
+.helper::before{content:"";position:absolute;left:14%;right:14%;bottom:-4%;height:14%;border-radius:50%;background:#000a}
+.helper .eye{filter:drop-shadow(0 0 1px #d8ff5a);animation:blink 3.4s steps(1) infinite}
+@keyframes blink{94%{opacity:.15}98%{opacity:1}}
 .helper .up{display:none}
 .helper.throw .up{display:inline}
 .helper.throw .down{display:none}
-.helper.walk svg{animation:step .2s steps(2) infinite alternate}
+/* Laufzyklus: Beine abwechselnd, Arme gegengleich, Körper wippt */
+.helper svg{rotate:0deg;transform-origin:50% 100%;transition:rotate .18s}
+.helper.walk svg{rotate:var(--lean,0deg)}
+.helper.walk .leg.l{animation:leg-l .4s steps(1) infinite}
+.helper.walk .leg.r{animation:leg-r .4s steps(1) infinite}
+.helper.walk .arm.l{animation:leg-r .4s steps(1) infinite}
+.helper.walk .arm.r{animation:leg-l .4s steps(1) infinite}
+.helper.walk .torso{animation:bob .2s steps(1) infinite}
+.helper.walk::before{animation:shade .2s steps(1) infinite}
+@keyframes leg-l{0%{transform:translate(-1px,-2px)}25%{transform:translate(-1px,-1px)}50%{transform:none}75%{transform:translate(1px,0)}}
+@keyframes leg-r{0%{transform:none}25%{transform:translate(-1px,0)}50%{transform:translate(1px,-2px)}75%{transform:translate(1px,-1px)}}
+@keyframes bob{0%{transform:translateY(0)}50%{transform:translateY(-1px)}}
+@keyframes shade{50%{transform:scaleX(.82)}}
+.dust{position:absolute;width:.9%;min-width:5px;aspect-ratio:1;background:#8fd6a9;pointer-events:none;animation:puff .5s steps(5) forwards}
+@keyframes puff{from{opacity:.7}to{opacity:0;transform:translate(var(--dx),-9px) scale(1.8)}}
 .helper.throw svg{animation:jump .5s ease-out}
-@keyframes step{from{transform:translateY(0) rotate(-6deg)}to{transform:translateY(-12%) rotate(6deg)}}
 @keyframes jump{40%{transform:translateY(-30%)}}
-@media (prefers-reduced-motion:reduce){.coin.toss,.helper svg{animation:none!important}.helper{transition:none}}
+@media (prefers-reduced-motion:reduce){.coin.toss,.helper svg,.helper svg *{animation:none!important}.helper{transition:none}.dust{display:none}}
 #table{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
 #left{flex:1 1 520px;min-width:0}
 #ex{flex:1 1 220px;max-width:280px;margin:0 auto;display:grid;gap:10px;background:#0e2016;border:2px solid #000;border-radius:14px;padding:16px}
@@ -119,6 +135,7 @@ nav{background:#0e2016}
 #exr{width:100%;accent-color:#39ff6a;cursor:pointer}
 #exr:disabled{opacity:.45;cursor:default}
 #ex .btn:disabled{opacity:.45;cursor:default}
+#ex #exmax{background:#163524;color:#e8f5ec}
 #roul{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:24px;justify-content:center;align-items:center;padding:24px 16px}
 #roul[hidden]{display:none}
 .wheelbox{position:relative;width:min(420px,100%)}
@@ -226,7 +243,7 @@ main::after{background-image:radial-gradient(ellipse 150px 100px at 65% 28%,#6db
 </style>
 <script>
 /* Einstellungen + SFX-Lautstärke: jeder Ton läuft über einen gemeinsamen Regler */
-window.CFG={sfx:100,music:50};
+window.CFG={sfx:100,music:50,gui:"gross"};
 try{Object.assign(CFG,JSON.parse(localStorage.getItem("dooms-cfg")));}catch(e){}
 (()=>{
   if(!window.AudioNode)return;
@@ -335,7 +352,7 @@ try{Object.assign(CFG,JSON.parse(localStorage.getItem("dooms-cfg")));}catch(e){}
 const $=id=>document.getElementById(id);
 const all=q=>[...document.querySelectorAll(q)];
 const fmt=v=>v.toLocaleString("de-DE");
-let balance=100000,n=3,stake=0,floor=0,playing=false,traps=[];
+let balance=250,n=3,stake=0,floor=0,playing=false,traps=[];
 const bet=$("bet"),go=$("go"),msg=$("msg");
 const rows=all(".row").reverse();
 const mult=f=>Math.pow(n/(n-1),f);
@@ -464,7 +481,7 @@ const price=k=>k==="value"?[250,1000][count(k)]:Math.ceil(base[k]*Math.pow(1.5,c
 
 function draw(){
   const r=$("exr"),can=Math.floor(chips/5);
-  r.max=can;r.disabled=can<1;
+  r.max=can;r.disabled=can<1;const mx=$("exmax");if(mx)mx.disabled=can<1;
   if(can&&+r.value<1)r.value=1;
   pickEx();
   $("chips").textContent=fmt(chips);
@@ -478,6 +495,44 @@ function draw(){
   });
   drawTree();
   $("n-helper").previousElementSibling.textContent="Flippt alle "+["3","2,5","2"][lvl.speed]+" Sekunden eine Münze";
+}
+
+// Sounds für den Dooms Table (Lautstärke läuft über den SFX-Regler)
+let actx=null;const lastSfx={};
+function sfx(name,vol=1,mult=1){
+  // nur hörbar, wenn der Tisch offen und der Ton an ist
+  if($("table").hidden||document.hidden||document.getElementById("snd")?.textContent==="🔇")return;
+  const now=performance.now();
+  if(now-(lastSfx[name]||0)<70)return; // viele Helfer sollen nicht dröhnen
+  lastSfx[name]=now;
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    if(actx.state==="suspended")actx.resume();
+    const tone=(f,len,v,type="triangle",at=0,to)=>{
+      const o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime+at;
+      o.type=type;o.frequency.setValueAtTime(f,t);
+      if(to)o.frequency.exponentialRampToValueAtTime(to,t+len);
+      g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(v*vol,t+.008);
+      g.gain.exponentialRampToValueAtTime(.001,t+len);
+      o.connect(g).connect(actx.destination);o.start(t);o.stop(t+len+.02);
+    };
+    if(name==="flip"){ // metallisches Kling beim Hochwerfen
+      tone(2100,.18,.09);tone(3150,.12,.05,"sine");tone(500,.3,.04,"sine",0,1100);
+    }else if(name==="win"){ // Silber und Gold klingen reicher
+      const notes=mult>=5?[784,988,1175,1568]:mult>=2?[880,1109,1319]:[988,1319];
+      notes.forEach((f,i)=>tone(f,.25,.12,"triangle",i*.07));
+    }else if(name==="lose"){
+      tone(180,.16,.12,"sine",0,80);
+    }else if(name==="buy"){
+      [523,659,784].forEach((f,i)=>tone(f,.12,.07,"square",i*.06));
+    }else if(name==="skill"){
+      tone(200,.5,.06,"sawtooth",0,800);[659,880,1319].forEach((f,i)=>tone(f,.35,.1,"triangle",.15+i*.09));
+    }else if(name==="cash"){
+      [1319,1760,2093,2637].forEach((f,i)=>tone(f,.14,.09,"triangle",i*.05));
+    }else if(name==="open"){
+      tone(300,.2,.08,"sine",0,600);
+    }
+  }catch(e){}
 }
 
 // +X steigt von der Münze auf, der Zähler hüpft
@@ -515,7 +570,9 @@ function flip(coin,e,anim="flip"){
   const win=Math.random()<0.5;
   coin.querySelector(".in").style.transform="rotateY("+(o.turns+(win?0:180))+"deg)";
   coin.classList.add(anim);
-  setTimeout(()=>{coin.classList.remove(anim);o.busy=false;if(win)reward(o);},1250);
+  const vol=anim==="toss"?.4:1; // Helfer sind leiser als eigene Klicks
+  sfx("flip",vol);
+  setTimeout(()=>{coin.classList.remove(anim);o.busy=false;sfx(win?"win":"lose",vol,o.mult);if(win)reward(o);},1250);
 }
 
 function setup(coin,x,y){
@@ -524,10 +581,54 @@ function setup(coin,x,y){
   coin.onclick=e=>flip(coin,e);
 }
 
+// Pixel-Sektenmitglied: linke Hälfte als Raster, rechte Hälfte gespiegelt und dunkler (Licht von links)
+const ART={
+  body:["........L",".......LH","......LHH",".....LHHH","....LHHDD","....LHDVV","...LHDVVV","...LHVEEV","...LHDVVV","...LHHDVS",
+        "....LHHDD","....HRRRY","....HRRRY","....HRRWW","....BBBBY","....RRRBD","...LRRRBD","...DDDDDD"],
+  foot:{18:".....FF",19:"....FFF"},
+  down:{9:"",10:"..LH",11:".LHH",12:".LHD",13:".LH",14:".YY",15:".SS"},
+  up:{1:"SS",2:"SS",3:"YY",4:"LH",5:"LH",6:"LHD",7:"LHD",8:".LH",9:".LHH",10:"..LHH",11:"...H"}
+};
+const PAL={
+  normal:{L:"#6dffa6",H:"#27b862",D:"#136b39",R:"#1d8a4a",V:"#04100a",E:"#eaff5c",S:"#f0c39a",Y:"#ffd23f",W:"#effff4",B:"#7a4a1e",F:"#4a2d16"},
+  gold:{L:"#fff3a8",H:"#f2b81f",D:"#a86f00",R:"#d89a12",V:"#1a0e00",E:"#ffffff",S:"#f0c39a",Y:"#ff4d5e",W:"#ffffff",B:"#6b1420",F:"#4a2d16"}
+};
+const dim={L:"H",H:"D",R:"D"};
+function figure(golden){
+  const pal=PAL[golden?"gold":"normal"],W=20,H=23,OY=2;
+  const layer=(part,side)=>{
+    const g={};
+    const put=(x,y,ch)=>{if(ch&&ch!==".")g[x+","+y]=ch;};
+    const both=(row,y)=>[...row].forEach((ch,x)=>{
+      if(side!=="r")put(x+1,y+OY,ch);
+      if(side!=="l")put(18-x,y+OY,dim[ch]||ch);
+    });
+    if(part==="body"){
+      ART.body.forEach(both);
+      if(golden)[[7,0],[9,0],[10,0],[12,0],[7,1],[8,1],[9,1],[10,1],[11,1],[12,1]].forEach(([x,y])=>put(x,y,y||x===7||x===12?"L":"Y"));
+    }else Object.entries(ART[part]).forEach(([y,row])=>both(row,+y));
+    // schwarze Umrandung um alles Gefüllte
+    let out="";
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const ch=g[x+","+y];
+      const edge=!ch&&[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>g[(x+a)+","+(y+b)]);
+      if(ch||edge)out+='<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+(ch?pal[ch]:"#020805")+'"'+(ch==="E"?' class="eye"':"")+'/>';
+    }
+    return out;
+  };
+  const grp=(cls,inner)=>'<g class="'+cls+'">'+inner+'</g>';
+  return '<svg viewBox="0 0 20 23" shape-rendering="crispEdges" aria-hidden="true">'
+    +grp("leg l",layer("foot","l"))+grp("leg r",layer("foot","r"))
+    +grp("torso",layer("body")
+      +grp("down",grp("arm l",layer("down","l"))+grp("arm r",layer("down","r")))
+      +grp("up",layer("up")))
+    +'</svg>';
+}
+
 // jeder Helfer ist eine Figur: hinlaufen, hochwerfen, neue Münze suchen
 function addHelper(golden){
   const h=document.createElement("div");
-  h.className="helper"+(golden?" golden":"");h.innerHTML='<svg viewBox="0 0 10 12" shape-rendering="crispEdges"><rect x="2" y="0" width="6" height="5" fill="#000"/><rect x="3" y="1" width="4" height="3" fill="#39ff6a"/><rect x="4" y="2" width="1" height="1" fill="#000"/><rect x="6" y="2" width="1" height="1" fill="#000"/><rect x="2" y="4" width="6" height="5" fill="#000"/><rect x="3" y="5" width="4" height="3" fill="#1fbf4f"/><rect x="2" y="8" width="3" height="4" fill="#000"/><rect x="5" y="8" width="3" height="4" fill="#000"/><rect x="3" y="9" width="1" height="2" fill="#1fbf4f"/><rect x="6" y="9" width="1" height="2" fill="#1fbf4f"/><g class="down"><rect x="0" y="4" width="3" height="5" fill="#000"/><rect x="7" y="4" width="3" height="5" fill="#000"/><rect x="1" y="5" width="1" height="3" fill="#39ff6a"/><rect x="8" y="5" width="1" height="3" fill="#39ff6a"/></g><g class="up"><rect x="0" y="0" width="3" height="6" fill="#000"/><rect x="7" y="0" width="3" height="6" fill="#000"/><rect x="1" y="1" width="1" height="4" fill="#39ff6a"/><rect x="8" y="1" width="1" height="4" fill="#39ff6a"/></g></svg>';
+  h.className="helper"+(golden?" golden":"");h.innerHTML=figure(golden);
   h.style.left=(15+Math.random()*70)+"%";h.style.top="83%";
   arena.append(h);
   const work=()=>{
@@ -538,6 +639,17 @@ function addHelper(golden){
     const coin=free[Math.floor(Math.random()*free.length)];
     coin.state.claimed=true;
     h.classList.add("walk");
+    // in Laufrichtung lehnen und Staub aufwirbeln
+    const dx=coin.state.x-parseFloat(h.style.left);
+    h.style.setProperty("--lean",Math.abs(dx)<3?"0deg":dx>0?"7deg":"-7deg");
+    const dust=setInterval(()=>{
+      if(!h.classList.contains("walk")){clearInterval(dust);return;}
+      if($("table").hidden||document.hidden)return;
+      const at=getComputedStyle(h),d=document.createElement("i");
+      d.className="dust";d.style.left=at.left;d.style.top="calc("+at.top+" + "+h.offsetHeight*.95+"px)";
+      d.style.setProperty("--dx",(dx>0?-10:10)+"px");
+      arena.append(d);setTimeout(()=>d.remove(),500);
+    },200);
     h.style.left=coin.state.x+"%";h.style.top=coin.state.y+"%";
     setTimeout(()=>{
       h.classList.remove("walk");h.classList.add("throw");
@@ -557,10 +669,15 @@ function pickEx(){
   $("exinfo").textContent=c?fmt(c*5)+" Chips → "+fmt(c)+" Credit"+(c>1?"s":""):"Du brauchst mindestens 5 Chips.";
 }
 $("exr").oninput=pickEx;
+// Max-Knopf: Regler auf alles stellen, was gerade umtauschbar ist
+const exMax=document.createElement("button");exMax.type="button";exMax.id="exmax";exMax.className="btn";exMax.textContent="Max";
+exMax.onclick=()=>{$("exr").value=$("exr").max;pickEx();};
+$("exgo").before(exMax);
 $("exgo").onclick=()=>{
   const c=+$("exr").value;
   if(c<1||chips<c*5)return;
   chips-=c*5;balance+=c;
+  sfx("cash");
   $("exr").value=0;
   showBalance();$("broke").hidden=true;draw();
 };
@@ -569,6 +686,7 @@ all("[data-up]").forEach(b=>b.onclick=()=>{
   const k=b.dataset.up;
   if(chips<price(k)||lvl[k]>=max[k])return;
   chips-=price(k);lvl[k]++;
+  sfx("buy");
   if(k==="coin")addCoin();
   if(k==="helper")addHelper();
   draw();
@@ -600,7 +718,7 @@ TREE.forEach(list=>{
 const treeDlg=document.createElement("dialog");treeDlg.id="treedlg";treeDlg.setAttribute("aria-label","Skill Tree");
 const treeBtn=document.createElement("button");treeBtn.type="button";treeBtn.id="treebtn";treeBtn.textContent="SKILL TREE";treeBtn.setAttribute("aria-label","Skill Tree öffnen");
 const treeX=document.createElement("button");treeX.type="button";treeX.id="treex";treeX.textContent="✕";treeX.setAttribute("aria-label","Schließen");
-treeBtn.onclick=()=>{drawTree();treeDlg.showModal();};
+treeBtn.onclick=()=>{sfx("open");drawTree();treeDlg.showModal();};
 treeX.onclick=()=>treeDlg.close();
 treeDlg.onclick=e=>{if(e.target===treeDlg)treeDlg.close();};
 const treeBox=document.createElement("div");treeBox.className="treebox";treeBox.append(treeX,tree);
@@ -634,6 +752,7 @@ function buySkill(s){
   const {full,locked,price}=skillState(s);
   if(full||locked||chips<price)return;
   chips-=price;lvl[s.k]++;
+  sfx("skill");
   if(s.k==="silver"||s.k==="gold")addCoin(s.k);
   if(s.k==="helperMax")max.helper=[10,15,20][lvl.helperMax];
   if(s.k==="golden")addHelper(true);
@@ -643,6 +762,21 @@ function buySkill(s){
 setup(first,50,50);
 showBalance();
 draw();
+
+// Spielstand des Tisches zum Speichern und Laden
+window.doomTable={
+  get:()=>({chips,lvl:{...lvl}}),
+  set:t=>{
+    chips=t.chips;Object.assign(lvl,t.lvl);
+    max.helper=[10,15,20][lvl.helperMax];
+    for(let i=1;i<lvl.coin;i++)addCoin();
+    for(let i=0;i<lvl.silver;i++)addCoin("silver");
+    for(let i=0;i<lvl.gold;i++)addCoin("gold");
+    for(let i=0;i<lvl.helper;i++)setTimeout(()=>addHelper(),i*100);
+    if(lvl.golden)addHelper(true);
+    draw();
+  }
+};
 })();
 </script>
 <script>
@@ -1272,8 +1406,8 @@ document.addEventListener("keydown",e=>{
 <style>
 .coin.silver .side svg{filter:grayscale(1) brightness(1.6) drop-shadow(0 0 2px #fff)}
 .coin.gold .side svg{filter:sepia(1) saturate(7) hue-rotate(-8deg) brightness(1.15) drop-shadow(0 0 3px #ffd23f)}
-.helper.golden{width:4.4%;min-width:28px}
-.helper.golden svg{filter:sepia(1) saturate(8) hue-rotate(-8deg) brightness(1.2) drop-shadow(0 0 4px #ffd23f)}
+.helper.golden{width:7%;min-width:40px}
+.helper.golden svg{filter:drop-shadow(0 0 5px #ffd23f)}
 #tree{flex:1 1 100%;max-width:960px;margin:0 auto}
 #tree h3{color:#ffd23f;font-size:1.4rem;margin:8px 0}
 #tree .branches{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:start}
@@ -1801,11 +1935,12 @@ const fit=()=>{
   const root=document.documentElement,w=c.clientWidth-16;
   let lo=.3,hi=Math.max(.3,w/860);
   if(innerWidth<700){m.style.zoom=1;return;}
+  const s=parseFloat(root.style.getPropertyValue("--gui"))||1;
   for(let i=0;i<12;i++){
     const z=(lo+hi)/2;m.style.zoom=z;
     if(root.scrollHeight<=root.clientHeight)lo=z;else hi=z;
   }
-  m.style.zoom=lo;
+  m.style.zoom=lo*s;
 };
 addEventListener("resize",fit);
 new MutationObserver(fit).observe(c,{attributes:true,attributeFilter:["hidden"]});
@@ -1824,6 +1959,11 @@ fit();
 #setdlg input[type=range]{width:100%;accent-color:#27c76f;margin-top:6px}
 #setdlg small{margin-top:2px}
 #setdlg .btn{width:100%;margin-top:20px}
+#setdlg .gui{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+#setdlg .gui button{background:#07140c;border:2px solid #2b7a4a;border-radius:8px;padding:10px 4px;font-weight:700}
+#setdlg .gui button.on{border-color:#3ee68a;color:#3ee68a;box-shadow:0 0 12px #1fbf4f88}
+/* GUI Größe: Groß = 1, Mittel und Klein verkleinern die Oberfläche */
+body>header,body>nav,body>main,body>footer,#setdlg,#treedlg,#broke{zoom:var(--gui,1)}
 </style>
 <dialog id="setdlg" aria-labelledby="seth">
   <button type="button" id="c-x" aria-label="Schließen">✕</button>
@@ -1833,6 +1973,8 @@ fit();
   <label for="c-music">Hintergrundmusik <span id="v-music"></span></label>
   <input type="range" id="c-music" min="0" max="100" step="5">
   <small>Musik kommt später.</small>
+  <label id="l-gui">GUI Größe</label>
+  <div class="gui" role="group" aria-labelledby="l-gui"><button type="button" data-gui="klein">Klein</button><button type="button" data-gui="mittel">Mittel</button><button type="button" data-gui="gross">Groß</button></div>
   <button type="button" class="btn" id="c-close">Fertig</button>
 </dialog>
 <script>
@@ -1846,6 +1988,14 @@ document.querySelector("header .right").append(b);
   r.value=CFG[k];show();
   r.oninput=()=>{CFG[k]=+r.value;show();save();if(k==="sfx"&&window.setSfx)setSfx();};
 });
+const GUI={klein:.72,mittel:.86,gross:1},gb=dlg.querySelectorAll("[data-gui]");
+const setGui=k=>{
+  if(!GUI[k])k="gross";
+  CFG.gui=k;document.documentElement.style.setProperty("--gui",GUI[k]);
+  gb.forEach(x=>{const on=x.dataset.gui===k;x.classList.toggle("on",on);x.setAttribute("aria-pressed",on);});
+};
+gb.forEach(x=>x.onclick=()=>{setGui(x.dataset.gui);save();dispatchEvent(new Event("resize"));});
+setGui(CFG.gui);
 q("c-close").onclick=q("c-x").onclick=()=>dlg.close();
 dlg.onclick=e=>{if(e.target===dlg)dlg.close();};
 })();
@@ -1895,5 +2045,83 @@ button,input,select,.coin{touch-action:manipulation;-webkit-tap-highlight-color:
   #roul .wheelbox{margin-left:auto!important;margin-right:auto!important}
 }
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+// Discord-Anmeldung und Speichern des Spielstands über Supabase
+(()=>{
+// Beide Werte sind öffentlich. Den Secret Key NIE hier eintragen.
+const URL_="https://anyfuvvarucwpugoetri.supabase.co";
+const KEY="sb_publishable_Aw1tegdf-kdnBF3Yszc-dQ_ef4xOySZ";
+const START=250; // Startguthaben für neue Konten
+
+const btn=[...document.querySelectorAll("header .btn")].find(b=>b.textContent.trim()==="CONNECT DISCORD");
+if(!btn)return;
+if(!window.supabase){btn.onclick=()=>alert("Anmeldung nicht erreichbar. Bitte Seite neu laden.");return;}
+const db=window.supabase.createClient(URL_,KEY,{auth:{flowType:"pkce"}});
+let session=null,saved="",busy=false,ready=false;
+const snapshot=()=>({balance,table:window.doomTable.get(),owned:[...owned],pulls});
+const row=data=>({user_id:session.user.id,data,updated_at:new Date().toISOString()});
+
+async function save(){
+  if(!ready||busy)return true;
+  const data=snapshot(),text=JSON.stringify(data);
+  if(text===saved)return true;
+  busy=true;
+  let ok=false;
+  try{ok=!(await db.from("saves").upsert(row(data))).error;}catch(e){}
+  if(ok)saved=text; // sonst beim nächsten Mal erneut versuchen
+  busy=false;
+  return ok;
+}
+// beim Schließen oder Wegwechseln sofort speichern
+function saveNow(){
+  if(!ready)return;
+  const data=snapshot();
+  if(JSON.stringify(data)===saved)return;
+  fetch(URL_+"/rest/v1/saves",{method:"POST",keepalive:true,body:JSON.stringify(row(data)),
+    headers:{apikey:KEY,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json",Prefer:"resolution=merge-duplicates"}}).catch(()=>{});
+}
+
+btn.onclick=async()=>{
+  if(location.protocol==="file:"){alert("Die Anmeldung geht nur auf der Online-Seite.");return;}
+  if(!session){
+    const {error}=await db.auth.signInWithOAuth({provider:"discord",options:{redirectTo:location.origin+location.pathname}});
+    if(error)alert("Anmeldung fehlgeschlagen: "+error.message);
+    return;
+  }
+  if(!(await save())&&!confirm("Speichern hat nicht geklappt. Trotzdem abmelden?"))return;
+  ready=false;await db.auth.signOut({scope:"local"});location.reload();
+};
+
+db.auth.onAuthStateChange((_,s)=>{if(s&&session)session=s;}); // erneuerte Anmeldung übernehmen
+
+(async()=>{
+  if(location.protocol==="file:")return;
+  const {data:{session:s}}=await db.auth.getSession();
+  if(!s)return;
+  session=s;
+  btn.textContent="ABMELDEN";
+  const {data:found,error}=await db.from("saves").select("data").eq("user_id",s.user.id).maybeSingle();
+  // ohne geladenen Stand nie speichern, sonst würde er überschrieben
+  if(error){alert("Spielstand konnte nicht geladen werden. Bitte lade die Seite neu.");return;}
+  if(found){
+    const d=found.data;
+    balance=d.balance;window.doomTable.set(d.table);
+    d.owned.forEach(([k,v])=>owned.set(k,v));pulls=d.pulls;collection();pity();
+  }else balance=START;
+  showBalance();
+  const meta=s.user.user_metadata||{};
+  const name=(meta.custom_claims&&meta.custom_claims.global_name)||meta.full_name||meta.name||"Spieler";
+  document.querySelector(".user b").textContent=name;
+  document.querySelector(".user .pic").textContent=name[0].toUpperCase();
+  if(found)saved=JSON.stringify(snapshot());
+  ready=true;
+  save();
+  setInterval(save,3000);
+  addEventListener("pagehide",saveNow);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)saveNow();});
+})();
+})();
+</script>
 </body>
 </html>
