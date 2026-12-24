@@ -2142,9 +2142,9 @@ function startTrading(myName){
   const dlg=make("dialog");dlg.id="trade";
   const css=make("style","#trade{width:min(520px,94vw);max-height:88vh;overflow:auto;background:#0e2016;color:#e8f5ec;border:2px solid #3ee68a;border-radius:18px;padding:18px}#trade::backdrop{background:#000b}#trade div{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:6px 0}#trade input{width:90px;background:#040c07;color:#ffd23f;border:1px solid #3ee68a;border-radius:8px;padding:6px}");
   document.head.append(css);document.body.append(dlg);
-  let online={},offers=[],composing=false;
+  let online={},offers=[],composing=false,room=null,timer=null;
   const open=tradeTab;
-  open.onclick=()=>{composing=false;render();dlg.showModal();};
+  open.onclick=()=>{leave();composing=false;dlg.classList.remove("wide");render();dlg.showModal();};
   const row=(text,...btns)=>{const d=make("div");d.append(make("span",text),...btns);return d;};
   const list=(cards,c)=>[...Object.entries(cards).map(([k,n])=>n+"× "+k),...(c?[c+" Credits"]:[])].join(", ")||"nichts";
 
@@ -2171,14 +2171,18 @@ function startTrading(myName){
     if(error)alert(error.message);
     await poll();render();
   }
+  function leave(){clearInterval(timer);room=null;}
+  dlg.addEventListener("close",leave);
   function render(){
+    if(room)return;
+    dlg.classList.remove("wide");
     dlg.replaceChildren(make("h2","Handel"),make("h3","Anfragen"));
     offers.forEach(t=>{
       const mine=t.from_id===me;
       dlg.append(row(mine?"An "+t.to_name+": du gibst "+list(t.give,t.give_c)+" und bekommst "+list(t.want,t.want_c)
         :t.from_name+" gibt dir "+list(t.give,t.give_c)+" und will "+list(t.want,t.want_c),
         ...(mine?[make("button","Zurückziehen",()=>answer(t.id,false))]
-          :[make("button","Annehmen",()=>answer(t.id,true)),make("button","Ablehnen",()=>answer(t.id,false))])));
+          :[make("button","Ablehnen",()=>answer(t.id,false))]),make("button","Öffnen",()=>openRoom(t))));
     });
     if(!offers.length)dlg.append(make("p","Keine offenen Anfragen."));
     dlg.append(make("h3","Online"));
@@ -2192,24 +2196,99 @@ function startTrading(myName){
     await save();
     const {data:theirs,error}=await db.rpc("player_cards",{p_id:id});
     if(error||!theirs){composing=false;alert("Karten konnten nicht geladen werden.");return;}
-    dlg.replaceChildren(make("h2","Handel mit "+name));
-    const side=(title,cards)=>{
-      const inputs=[];
-      const field=(label,max,key)=>{const i=make("input");i.type="number";i.min=0;i.max=max;i.value=0;inputs.push([key,i,max]);dlg.append(row(label,i));};
-      dlg.append(make("h3",title));
-      field("Credits",1e12,null);
-      cards.forEach(([k,n])=>field(k+" (hat "+n+")",n,k));
-      return ()=>{const out={};let c=0;inputs.forEach(([k,i,max])=>{const v=Math.min(max,Math.max(0,Math.floor(+i.value||0)));if(k===null)c=v;else if(v)out[k]=v;});return [out,c];};
-    };
-    const give=side("Du gibst",[...owned]),want=side("Du möchtest",theirs);
+    const [give,want]=panels(name,[...owned],theirs,[{},0],[{},0]);
     dlg.append(make("button","Senden",async()=>{
       const [g,gc]=give(),[w,wc]=want();
       if(!Object.keys(g).length&&!Object.keys(w).length&&!gc&&!wc)return alert("Wähle zuerst etwas aus.");
       if(gc>balance)return alert("So viele Credits hast du nicht.");
       const {error:e}=await db.rpc("trade_offer",{p_to:id,p_from_name:myName,p_to_name:name,p_give:g,p_give_c:gc,p_want:w,p_want_c:wc});
       if(e)return alert(e.message);
-      composing=false;await poll();render();
+      composing=false;await poll();
+      const t=offers.filter(o=>o.from_id===me&&o.to_id===id).sort((x,y)=>y.id-x.id)[0];
+      if(t)openRoom(t);else render();
     }),make("button","Zurück",()=>{composing=false;render();}));
+  }
+  function panels(name,mineCards,theirs,mineSel,theirSel,changed){
+    dlg.replaceChildren(make("h2","Handel mit "+name));dlg.classList.add("wide");
+    const boxes=make("section");boxes.className="tbox";dlg.append(boxes);
+    const side=(title,cards,[sel,c])=>{
+      const col=make("article"),grid=make("section"),picked={...sel};grid.className="tgrid";
+      cards.forEach(([k,n])=>{
+        const a=art.find(x=>x[0]===k),b=make("button"),tag=make("small");b.type="button";b.title=k;
+        if(a){const img=make("img");img.src=a[3];img.alt=k;b.append(img);}else b.append(make("span",k));
+        b.append(tag);
+        const show=()=>{const v=picked[k]||0;tag.textContent=v+"/"+n;b.classList.toggle("sel",v>0);};show();
+        // jeder Klick legt eine Karte mehr dazu, nach der letzten wieder 0
+        b.onclick=()=>{const v=((picked[k]||0)+1)%(n+1);if(v)picked[k]=v;else delete picked[k];show();if(changed)changed();};
+        grid.append(b);
+      });
+      const credits=make("input"),foot=make("label");credits.type="number";credits.min=0;credits.placeholder="0";if(c)credits.value=c;
+      if(changed)credits.oninput=changed;
+      foot.append(credits,make("span","Credits"));
+      col.append(make("h3",title),grid,foot);boxes.append(col);
+      return ()=>[{...picked},Math.max(0,Math.floor(+credits.value||0))];
+    };
+    const give=side("Du gibst",mineCards,mineSel),want=side(name+" gibt",theirs,theirSel);
+    dlg.append(make("p","Karte antippen, um sie auszuwählen. Mehrmals tippen für mehrere."));
+    return [give,want];
+  }
+  // Offener Handel: beide können ändern, beide müssen bestätigen
+  async function openRoom(t){
+    leave();composing=true;
+    const mine=t.from_id===me,id=mine?t.to_id:t.from_id,name=mine?t.to_name:t.from_name;
+    await save();
+    const {data:theirs,error}=await db.rpc("player_cards",{p_id:id});
+    if(error||!theirs){composing=false;alert("Karten konnten nicht geladen werden.");return;}
+    const r=room={id:t.id,version:0,okOther:false,okMine:false,lock:0,busy:false,dirty:null};
+    let status,confirmBtn;
+    const paint=()=>{
+      const wait=Math.ceil((r.lock-Date.now())/1000);
+      confirmBtn.disabled=r.okMine||wait>0||r.busy||!!r.dirty;
+      confirmBtn.textContent=r.okMine?"✔ Bestätigt":wait>0?"Bestätigen ("+wait+")":"Bestätigen";
+      status.textContent=r.okMine?"Warte auf "+name+" …":r.okOther?"✔ "+name+" hat bestätigt.":"Noch nicht bestätigt. Prüfe alles genau.";
+    };
+    const draw=t=>{
+      const g=[t.give,t.give_c],w=[t.want,t.want_c];
+      const [give,want]=panels(name,[...owned],theirs,mine?g:w,mine?w:g,()=>{
+        clearTimeout(r.dirty);r.okMine=r.okOther=false;r.dirty=setTimeout(send,400);paint();
+      });
+      async function send(){
+        if(room!==r)return;
+        const [a,ac]=give(),[b,bc]=want();
+        r.busy=true;
+        const {data,error:e}=await db.rpc("trade_change",{p_id:r.id,p_version:r.version,p_give:mine?a:b,p_give_c:mine?ac:bc,p_want:mine?b:a,p_want_c:mine?bc:ac});
+        r.busy=false;r.dirty=null;
+        if(e){alert(e.message);r.version=0;}else r.version=data;
+        if(room===r)paint();
+      }
+      status=make("p");
+      confirmBtn=make("button","Bestätigen",async()=>{
+        r.busy=true;paint();await save();
+        const {error:e}=await db.rpc("trade_confirm",{p_id:r.id,p_version:r.version});
+        r.busy=false;
+        if(e)alert(e.message);
+        await tick();
+      });
+      dlg.append(status,confirmBtn,make("button","Handel abbrechen",async()=>{leave();composing=false;await answer(t.id,false);}),
+        make("button","Zurück",()=>{leave();composing=false;render();}));
+    };
+    async function tick(){
+      if(room!==r||r.busy||r.dirty)return;
+      const {data:n}=await db.from("trades").select("*").eq("id",r.id).maybeSingle();
+      if(room!==r||r.busy||r.dirty||!n)return;
+      if(n.status!=="open"){
+        leave();composing=false;await poll();render();
+        alert(n.status==="done"?"Handel abgeschlossen!":"Der Handel wurde abgebrochen.");return;
+      }
+      const redraw=n.version!==r.version,okOther=mine?n.to_ok:n.from_ok;
+      if(redraw){if(r.version)r.lock=Date.now()+3000;r.version=n.version;draw(n);}
+      // 3 Sekunden Sperre, sobald der andere bestätigt
+      if(okOther&&(!r.okOther||redraw))r.lock=Date.now()+3000;
+      r.okOther=okOther;r.okMine=mine?n.from_ok:n.to_ok;paint();
+    }
+    await tick();
+    let count=0;
+    timer=setInterval(()=>{if(room!==r)return;if(confirmBtn)paint();if(++count%4===0)tick();},250);
   }
   const ch=db.channel("online",{config:{presence:{key:me}}});
   ch.on("presence",{event:"sync"},()=>{online=ch.presenceState();if(dlg.open&&!composing)render();})
@@ -2285,6 +2364,24 @@ sync();
 .al-done{position:absolute;top:-30px;right:-6px;z-index:5;width:118px;height:118px;display:grid;place-items:center;pointer-events:none;font-family:Bangers,Impact,sans-serif;font-size:1.45rem;letter-spacing:1px;color:#fff;text-shadow:2px 2px 0 #000;transform:rotate(12deg);filter:drop-shadow(3px 4px 0 #000);animation:al-done .45s cubic-bezier(.3,1.8,.5,1)}
 .al-done::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle,#ff4b4b,#d5001c);clip-path:polygon(50% 0,59% 17%,75% 7%,75% 25%,93% 25%,83% 41%,100% 50%,83% 59%,93% 75%,75% 75%,75% 93%,59% 83%,50% 100%,41% 83%,25% 93%,25% 75%,7% 75%,17% 59%,0 50%,17% 41%,7% 25%,25% 25%,25% 7%,41% 17%)}
 @keyframes al-done{from{opacity:0;transform:rotate(12deg) scale(3)}}
+</style>
+<style>
+#trade.wide{width:min(960px,96vw);max-width:96vw}
+#trade{margin:auto}
+#trade article h3,#trade label{text-shadow:none}
+#trade .tbox{display:grid;grid-template-columns:1fr 1fr;border:3px solid #000;background:#22b14c}
+#trade article{min-width:0;display:flex;flex-direction:column}
+#trade article+article{border-left:3px solid #000}
+#trade article h3{margin:8px;color:#000;text-align:center}
+#trade .tgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;align-content:start;grid-auto-rows:max-content;height:min(46vh,420px);overflow-y:scroll;padding:8px;scrollbar-color:#000 transparent}
+#trade .tgrid button{position:relative;display:block;padding:0;border:3px solid #000;background:#0e2016;color:#fff;overflow:hidden;cursor:pointer;font-size:.6rem}
+#trade .tgrid img{width:100%;height:auto;aspect-ratio:2/3;object-fit:cover;display:block}
+#trade .tgrid small{position:absolute;right:0;bottom:0;background:#000c;color:#fff;padding:0 3px;font-weight:800}
+#trade .tgrid .sel{border-color:#ffd23f;box-shadow:0 0 10px #ffd23f}
+#trade .tgrid .sel small{background:#ffd23f;color:#000}
+#trade label{display:flex;gap:8px;align-items:center;justify-content:center;border-top:3px solid #000;padding:8px;color:#000;font-weight:900}
+#trade label input{width:55%;min-width:0}
+@media (max-width:700px){#trade .tgrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px}}
 </style>
 </body>
 </html>
