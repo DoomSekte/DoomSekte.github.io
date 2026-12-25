@@ -2145,12 +2145,13 @@ function startTrading(myName){
   let online={},offers=[],room=null,timer=null;
   const seen=new Set();
   const open=tradeTab;
+  const placePop=()=>(dlg.open?dlg:document.body).append(pop);
   const row=(text,...btns)=>{const d=make("div");d.append(make("span",text),...btns);return d;};
   const call=async(fn,args)=>{const {error}=await db.rpc(fn,args);if(error)alert(error.message);return !error;};
   const other=t=>t.from_id===me?t.to_name:t.from_name;
-  const show=()=>{if(!dlg.open)dlg.showModal();};
+  const show=()=>{if(!dlg.open)dlg.showModal();placePop();};
   function leave(){clearInterval(timer);room=null;dlg.classList.remove("wide");}
-  dlg.addEventListener("close",leave);
+  dlg.addEventListener("close",()=>{leave();placePop();});
   open.onclick=()=>{leave();render();show();};
 
   async function sync(){
@@ -2175,6 +2176,7 @@ function startTrading(myName){
       pop.replaceChildren(...incoming.map(t=>{const d=make("div");d.append(make("b",t.from_name+" möchte mit dir handeln"),make("br"),
         make("button","Annehmen",()=>respond(t,true)),make("button","Ablehnen",()=>respond(t,false)));return d;}));
       if(dlg.open&&!room)render();
+      placePop();
     }
     // Angenommen: bei beiden öffnet sich das Handelsfenster
     const fresh=offers.find(t=>t.status==="open"&&!seen.has(t.id));
@@ -2183,12 +2185,11 @@ function startTrading(myName){
   function render(){
     if(room)return;
     dlg.replaceChildren(make("h2","Handel"),make("h3","Anfragen"));
-    offers.forEach(t=>{
+    offers.filter(t=>t.status==="open"||t.from_id===me).forEach(t=>{
       if(t.status==="open")dlg.append(row("Laufender Handel mit "+other(t),make("button","Öffnen",()=>openRoom(t))));
       else if(t.from_id===me)dlg.append(row("Warte auf "+t.to_name+" …",make("button","Zurückziehen",()=>cancel(t))));
-      else dlg.append(row(t.from_name+" möchte handeln",make("button","Annehmen",()=>respond(t,true)),make("button","Ablehnen",()=>respond(t,false))));
     });
-    if(!offers.length)dlg.append(make("p","Keine offenen Anfragen."));
+    if(!offers.some(t=>t.status==="open"||t.from_id===me))dlg.append(make("p","Keine offenen Anfragen."));
     dlg.append(make("h3","Online"));
     const others=Object.entries(online).filter(([id])=>id!==me);
     others.forEach(([id,p])=>{
@@ -2203,6 +2204,7 @@ function startTrading(myName){
     });
     if(!others.length)dlg.append(make("p","Gerade ist sonst niemand online."));
     dlg.append(make("button","Schließen",()=>dlg.close()));
+    placePop();
   }
   const tile=(k,label)=>{
     const a=art.find(x=>x[0]===k),b=make("button"),tag=make("small",label);b.type="button";b.title=k;
@@ -2277,7 +2279,7 @@ function startTrading(myName){
       if(okOther&&(!r.okOther||redraw))r.lock=Date.now()+3000;
       r.okOther=okOther;r.okMine=mine?n.from_ok:n.to_ok;paint();
     }
-    show();paint();await tick();
+    show();paint();await tick();placePop();
     if(room!==r)return;
     let count=0;
     timer=setInterval(()=>{paint();if(++count%4===0)tick();},250);
