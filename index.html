@@ -1244,20 +1244,6 @@ const goldEpic=(fx,pk,light,release,coins)=>{
     setTimeout(()=>{if(fx.isConnected){tone(140,50,.4,.45);coins();}},1350);
   },calm?300:2700);
 };
-// Vorschau mit Shift+G (gibt keine Karte)
-document.addEventListener("keydown",e=>{
-  if(!e.shiftKey||e.code!=="KeyG"||document.getElementById("packfx")||e.target.closest("input"))return;
-  const a=art.find(x=>x[1]==="Doom");if(!a)return;
-  const fx=document.createElement("div");fx.id="packfx";fx.innerHTML='<div class="pk"><div class="flap"></div><div class="body"></div></div>';
-  document.body.append(fx);fx.style.setProperty("--img",'url("'+document.querySelector("#shop img").src+'")');
-  const pk=fx.querySelector(".pk"),m=()=>{};
-  goldEpic(fx,pk,()=>{fx.style.setProperty("--glow","#ffd23f");fx.classList.add("lit");},()=>{
-    pk.classList.add("open");
-    const c=document.createElement("img");c.src=a[3];c.alt=a[0];c.className="out";c.style.transitionDuration="2.8s";pk.append(c);
-    setTimeout(()=>c.classList.add("up"),50);
-    setTimeout(()=>{pk.classList.add("gone");const b=document.createElement("button");b.className="btn";b.textContent="Schließen";b.onclick=()=>fx.remove();fx.append(b);},3200);
-  },m);
-});
 </script>
 <style>
 .gold-pillar{position:absolute;bottom:0;left:50%;width:min(70vw,460px);height:100%;translate:-50% 0;z-index:1;pointer-events:none;background:linear-gradient(90deg,transparent,#ffb30099 25%,#fff6c8ee 50%,#ffb30099 75%,transparent);transform-origin:bottom}
@@ -1333,20 +1319,6 @@ const duoEpic=(fx,pk,light,release)=>{
     [700,1300].forEach((d,i)=>setTimeout(()=>{if(fx.isConnected){flash(i?"#00d9e8":"#35e635");ring("#ffd23f",0);}},d));
   },calm?300:3000);
 };
-// Vorschau mit Shift+D (gibt keine Karte)
-document.addEventListener("keydown",e=>{
-  if(!e.shiftKey||e.code!=="KeyD"||document.getElementById("packfx")||e.target.closest("input"))return;
-  const a=art.find(x=>x[1]==="Duo");if(!a)return;
-  const fx=document.createElement("div");fx.id="packfx";fx.innerHTML='<div class="pk"><div class="flap"></div><div class="body"></div></div>';
-  document.body.append(fx);fx.style.setProperty("--img",'url("'+document.querySelector("#shop img").src+'")');
-  const pk=fx.querySelector(".pk");
-  duoEpic(fx,pk,()=>{fx.style.setProperty("--glow","#3ee68a");fx.classList.add("lit");},()=>{
-    pk.classList.add("open");
-    const c=document.createElement("img");c.src=a[3];c.alt=a[0];c.className="out";c.style.transitionDuration="2.8s";pk.append(c);
-    setTimeout(()=>c.classList.add("up"),50);
-    setTimeout(()=>{pk.classList.add("gone");const b=document.createElement("button");b.className="btn";b.textContent="Schließen";b.onclick=()=>fx.remove();fx.append(b);},3200);
-  });
-});
 </script>
 <style>
 .ex-bulb{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px;border-radius:50%;pointer-events:none;z-index:3}
@@ -1427,19 +1399,6 @@ const exEpic=(fx,pk,light,release)=>{
     later(2900,()=>{flash("#ffd23f");tone(1568,1568,1.5,.1,"triangle");tone(2093,2093,1.5,.08,"triangle");});
   });
 };
-// Vorschau mit Shift+E (gibt keine Karte)
-document.addEventListener("keydown",e=>{
-  if(!e.shiftKey||e.code!=="KeyE"||document.getElementById("packfx")||e.target.closest("input"))return;
-  const a=art.find(x=>x[1]==="Exklusiv");if(!a)return;
-  const fx=document.createElement("div");fx.id="packfx";fx.innerHTML='<div class="pk"><div class="flap"></div><div class="body"></div></div>';
-  document.body.append(fx);fx.style.setProperty("--img",'url("'+document.querySelector("#shop img").src+'")');
-  const pk=fx.querySelector(".pk");
-  exEpic(fx,pk,()=>{fx.style.setProperty("--glow","#ff5c8a");fx.classList.add("lit");},()=>{
-    pk.classList.add("open");
-    const c=document.createElement("img");c.src=a[3];c.alt=a[0];c.className="out";pk.append(c);
-    setTimeout(()=>{pk.classList.add("gone");const b=document.createElement("button");b.className="btn";b.textContent="Schließen";b.onclick=()=>fx.remove();fx.append(b);},4500);
-  });
-});
 </script>
 <style>
 .coin.silver .side svg{filter:grayscale(1) brightness(1.6) drop-shadow(0 0 2px #fff)}
@@ -2214,7 +2173,36 @@ async function startAdmin(){
   });
   const clear=()=>{taps=0;reset.textContent="⚠ Alle zurücksetzen (3× tippen)";};clear();
   reset.style.cssText="background:#ff4b4b;color:#fff;margin-top:14px";
-  dlg.append(make("h2","👑 Admin"),make("h3","Spieler"),who,note,
+  // Knopf, der erst beim dritten Tippen auslöst
+  const triple=(label,action)=>{
+    let n=0,t;const b=make("button",label,()=>{clearTimeout(t);
+      if(++n<3){b.textContent="Wirklich? Noch "+(3-n)+"× tippen";t=setTimeout(()=>{n=0;b.textContent=label;},4000);return;}
+      n=0;b.textContent=label;action();});
+    b.style.cssText="background:#ff4b4b;color:#fff;margin:4px 4px 4px 0";return b;
+  };
+  const resetOne=async id=>{if(await run("admin_reset_one",{p_user:id},"Spielstand zurückgesetzt."))loadFlags();};
+  const flags=make("section");
+  async function loadFlags(){
+    const {data,error}=await db.rpc("admin_flags");
+    if(error)return;
+    open.textContent="👑 ADMIN"+(data.length?" 🚨"+data.length:"");
+    if(!dlg.open)return;
+    const key=data.map(f=>f.id+":"+f.gain).join();
+    if(flags.dataset.key===key)return; // nicht neu bauen, während man tippt
+    flags.dataset.key=key;
+    flags.replaceChildren(make("h3","🚨 Geld bekommen"));
+    if(!data.length)flags.append(make("p","Nichts Auffälliges."));
+    data.forEach(f=>{
+      const d=make("article");d.style.cssText="border:2px solid #ff4b4b;border-radius:10px;padding:8px;margin:6px 0";
+      const z=x=>Number(x).toLocaleString("de-DE");
+      d.append(make("p",f.name+": +"+z(f.gain)+" Credits (größter Sprung +"+z(f.biggest)+"), jetzt "+z(f.new_balance)+" · "+new Date(f.created_at).toLocaleString("de-DE")),
+        triple("Spieler zurücksetzen (3×)",()=>resetOne(f.user_id)),
+        make("button","Ist okay",async()=>{await db.rpc("admin_flag_done",{p_id:f.id});loadFlags();}));
+      flags.append(d);
+    });
+  }
+  dlg.style.maxHeight="92vh";dlg.style.overflow="auto";
+  dlg.append(make("h2","👑 Admin"),flags,make("h3","Spieler"),who,triple("Diesen Spieler zurücksetzen (3×)",()=>who.value&&resetOne(who.value)),note,
     credits,make("button","Credits geben",()=>{const c=Math.trunc(+credits.value);if(c)gift(c,"",1);}),
     card,count,make("button","Karte geben",()=>gift(0,card.value,Math.trunc(+count.value))),
     make("h3","Für alle"),make("button","🍀 2x Glück für 1h",()=>run("admin_luck",{p_minutes:60},"2x Glück läuft für 1 Stunde.")),
@@ -2226,10 +2214,11 @@ async function startAdmin(){
     const last=who.value;
     who.replaceChildren(...data.map(p=>new Option(p.name+" ("+p.balance+" Credits)",p.id)));
     if(data.some(p=>p.id===last))who.value=last;
-    clear();dlg.showModal();
+    clear();dlg.showModal();delete flags.dataset.key;loadFlags();
   });
   open.style.cssText="position:fixed;left:14px;bottom:72px;z-index:55;background:#ffd23f";
   document.body.append(dlg,open);
+  loadFlags();setInterval(loadFlags,10000);
 }
 startLuck();
 
