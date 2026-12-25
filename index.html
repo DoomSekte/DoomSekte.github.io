@@ -2530,6 +2530,7 @@ db.auth.onAuthStateChange((_,s)=>{if(s&&session)session=s;}); // erneuerte Anmel
   const dn=document.getElementById("dname");dn.textContent=name;dn.classList.remove("off");dn.style.cssText="font-size:1.2rem;overflow-wrap:anywhere";
   document.querySelector(".user .pic").textContent=name[0].toUpperCase();
   if(found&&!found.data.reset)saved=JSON.stringify(snapshot());
+  window.doomLoggedIn=true;document.getElementById("dgate").close();
   ready=true;
   await save();
   startTrading(name);
@@ -2898,6 +2899,31 @@ nav.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if(b&&b!==tab&&!b.textContent.includes("Profil")){sec.hidden=true;tab.classList.remove("on");}
 });
+})();
+</script>
+<dialog id="dgate" aria-labelledby="dgate-t">
+  <h2 id="dgate-t">Erst Discord verknüpfen</h2>
+  <p id="dgate-p">Um in der Dooms Sekte zu spielen, musst du dich mit Discord anmelden.</p>
+  <button type="button" id="dgate-b">Mit Discord verknüpfen</button>
+</dialog>
+<style>
+#dgate{position:fixed;inset:0;margin:auto;height:fit-content;box-sizing:border-box;width:min(92vw,420px);padding:28px;text-align:center;background:#06120a;color:#e8fff1;border:1px solid #2b7a4a;border-radius:16px}
+#dgate::backdrop{background:rgba(2,8,4,.94)}
+#dgate button{font:inherit;font-weight:700;cursor:pointer;padding:12px 20px;border:0;border-radius:999px;background:#5865f2;color:#fff}
+</style>
+<script>
+// Ohne Discord-Anmeldung bleibt das Spiel gesperrt
+(()=>{
+const g=document.getElementById("dgate"),b=document.getElementById("dgate-b");
+const lock=()=>{if(!window.doomLoggedIn&&!g.open)g.showModal();};
+g.addEventListener("cancel",e=>e.preventDefault());
+g.addEventListener("close",lock);
+if(location.protocol==="file:"){
+  document.getElementById("dgate-p").textContent="Die Anmeldung geht nur auf der Online-Seite, nicht in der heruntergeladenen Datei.";
+  b.hidden=true;
+}
+b.onclick=()=>{const c=[...document.querySelectorAll("header .btn")].find(x=>x.textContent.trim()==="CONNECT DISCORD");if(c)c.click();};
+lock();
 })();
 </script>
 </body>
