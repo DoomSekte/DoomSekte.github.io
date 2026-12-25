@@ -355,6 +355,7 @@ const fmt=v=>v.toLocaleString("de-DE");
 let balance=250,n=3,stake=0,floor=0,playing=false,traps=[];
 // Profil: Gambling-Bilanz und erste gezogene Karte
 let gstat={won:0,lost:0},firstCard="";
+const keepFirst=()=>{if(!firstCard)firstCard=[...owned.keys()][0]||"";};
 const gBet=v=>{gstat.lost+=v;},gPay=(st,p)=>{gstat.lost-=st;gstat.won+=p-st;};
 const bet=$("bet"),go=$("go"),msg=$("msg");
 const rows=all(".row").reverse();
@@ -2368,7 +2369,7 @@ function startTrading(myName){
     const {data:f}=await db.from("saves").select("data").eq("user_id",me).maybeSingle();
     if(f&&(f.data.rev||0)>rev){
       if(f.data.reset){ready=false;location.reload();return;} // Admin hat zurückgesetzt
-      const d=f.data;rev=d.rev;balance=d.balance;owned.clear();d.owned.forEach(([k,v])=>owned.set(k,v));
+      const d=f.data;rev=d.rev;balance=d.balance;keepFirst();owned.clear();d.owned.forEach(([k,v])=>owned.set(k,v));
       showBalance();collection();saved=JSON.stringify(snapshot());
     }
   }
@@ -2515,7 +2516,7 @@ db.auth.onAuthStateChange((_,s)=>{if(s&&session)session=s;}); // erneuerte Anmel
   if(found){
     const d=found.data;
     balance=d.balance;if(d.table)window.doomTable.set(d.table);
-    d.owned.forEach(([k,v])=>owned.set(k,v));pulls=d.pulls;rev=d.rev||0;gstat=d.gstat||{won:0,lost:0};firstCard=d.firstCard||"";collection();pity();
+    d.owned.forEach(([k,v])=>owned.set(k,v));pulls=d.pulls;rev=d.rev||0;gstat=d.gstat||{won:0,lost:0};firstCard=d.firstCard||"";keepFirst();collection();pity();
   }else balance=START;
   showBalance();
   const meta=s.user.user_metadata||{};
@@ -2619,9 +2620,8 @@ const show=()=>{
   const have=art.filter(a=>owned.get(a[0]));
   const total=have.reduce((s,a)=>s+owned.get(a[0]),0);
   const rare=[...have].sort((a,b)=>a[2]-b[2])[0];
-  // ältere Spielstände: die erste Karte in der Sammlung nehmen
-  const firstName=firstCard||[...owned.keys()][0];
-  const first=art.find(a=>a[0]===firstName);
+  keepFirst();
+  const first=art.find(a=>a[0]===firstCard);
   let pic;
   if(window.doomAvatar){pic=el("img",undefined,"pf-pic");pic.src=window.doomAvatar;pic.alt="Discord Profilbild";}
   else pic=el("div","☠","pf-pic");
