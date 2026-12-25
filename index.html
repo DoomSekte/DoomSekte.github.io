@@ -886,7 +886,10 @@ const openPacks=n=>{
     if(pulls>=100){ // Pity voll: Mythic 89 %, True Gold 10 %, Duo 1 %
       pulls=0;const z=Math.random()*100,t=z<.5?"Exklusiv":z<1.5?"Duo":z<11.5?"Doom":"Mythic";
       const pool=art.filter(a=>a[1]===t);return pool[Math.floor(Math.random()*pool.length)];}
-    pulls++;let r=Math.random()*100;const k=art.find(a=>(r-=a[2])<0)||art[0];
+    pulls++;
+    // 2x Glück: Mythic und besser zählen doppelt
+    const w=a=>a[2]*(window.doomLuck>Date.now()&&rank.indexOf(a[1])>1?2:1);
+    let r=Math.random()*art.reduce((s,a)=>s+w(a),0);const k=art.find(a=>(r-=w(a))<0)||art[0];
     if(k[1]==="Doom"||k[1]==="Duo"||k[1]==="Exklusiv")pulls=0; // True Gold oder Duo setzt das Pity zurück
     return k;});
   pity();
@@ -2135,6 +2138,54 @@ btn.onclick=async()=>{
   ready=false;await db.auth.signOut({scope:"local"});location.reload();
 };
 
+// ---------- 2x Glück (für alle) und Admin-Panel ----------
+function startLuck(){
+  const bar=document.createElement("div");
+  bar.style.cssText="position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:50;background:#ffd23f;color:#04140a;font-weight:900;border-radius:20px;padding:8px 16px;white-space:nowrap;display:none";
+  document.body.append(bar);
+  const check=async()=>{const {data,error}=await db.rpc("luck_left");if(!error)window.doomLuck=Date.now()+data*1000;};
+  check();setInterval(check,10000);
+  setInterval(()=>{const s=Math.ceil(((window.doomLuck||0)-Date.now())/1000);bar.style.display=s>0?"block":"none";
+    bar.textContent="🍀 2x Glück! "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0");},1000);
+}
+async function startAdmin(){
+  const {data:isAdmin}=await db.rpc("admin_check");
+  if(isAdmin!==true)return;
+  const make=(t,text,fn)=>{const e=document.createElement(t);if(text!==undefined)e.textContent=text;if(fn){e.type="button";e.className="btn";e.onclick=fn;}return e;};
+  const dlg=make("dialog"),who=make("select"),credits=make("input"),card=make("select"),count=make("input");
+  dlg.style.cssText="margin:auto;width:min(420px,94vw);background:#0e2016;color:#e8f5ec;border:2px solid #ffd23f;border-radius:18px;padding:18px";
+  [who,card,credits,count].forEach(e=>e.style.cssText="width:100%;margin:6px 0;padding:9px;background:#040c07;color:#ffd23f;border:1px solid #3ee68a;border-radius:8px");
+  credits.type=count.type="number";credits.placeholder="Credits (minus zieht ab)";count.value=1;count.min=1;
+  art.forEach(a=>card.append(new Option(a[0],a[0])));
+  const run=async(fn,args,ok)=>{const {error}=await db.rpc(fn,args);alert(error?error.message:ok);return !error;};
+  const gift=(c,k,n)=>who.value?run("admin_gift",{p_user:who.value,p_credits:c,p_card:k,p_n:n},"Gesendet!"):alert("Kein Spieler ausgewählt.");
+  let taps=0,timer;
+  const reset=make("button","",async()=>{
+    clearTimeout(timer);
+    if(++taps<3){reset.textContent="Wirklich? Noch "+(3-taps)+"× tippen";timer=setTimeout(clear,4000);return;}
+    clear();await run("admin_reset",{p_word:"RESET"},"Alle Spielstände wurden zurückgesetzt.");
+  });
+  const clear=()=>{taps=0;reset.textContent="⚠ Alle zurücksetzen (3× tippen)";};clear();
+  reset.style.cssText="background:#ff4b4b;color:#fff;margin-top:14px";
+  dlg.append(make("h2","👑 Admin"),make("h3","Spieler"),who,
+    credits,make("button","Credits geben",()=>{const c=Math.trunc(+credits.value);if(c)gift(c,"",1);}),
+    card,count,make("button","Karte geben",()=>gift(0,card.value,Math.trunc(+count.value))),
+    make("h3","Für alle"),make("button","🍀 2x Glück für 1h",()=>run("admin_luck",{p_minutes:60},"2x Glück läuft für 1 Stunde.")),
+    make("button","Glück beenden",()=>run("admin_luck",{p_minutes:0},"2x Glück beendet.")),
+    make("br"),reset,make("button","Schließen",()=>dlg.close()));
+  const open=make("button","👑 ADMIN",async()=>{
+    const {data,error}=await db.rpc("admin_players");
+    if(error)return alert(error.message);
+    const last=who.value;
+    who.replaceChildren(...data.map(p=>new Option(p.name+" ("+p.balance+" Credits)",p.id)));
+    if(data.some(p=>p.id===last))who.value=last;
+    clear();dlg.showModal();
+  });
+  open.style.cssText="position:fixed;left:14px;bottom:72px;z-index:55;background:#ffd23f";
+  document.body.append(dlg,open);
+}
+startLuck();
+
 // ---------- Handel ----------
 function startTrading(myName){
   const me=session.user.id;
@@ -2157,6 +2208,7 @@ function startTrading(myName){
   async function sync(){
     const {data:f}=await db.from("saves").select("data").eq("user_id",me).maybeSingle();
     if(f&&(f.data.rev||0)>rev){
+      if(f.data.reset){ready=false;location.reload();return;} // Admin hat zurückgesetzt
       const d=f.data;rev=d.rev;balance=d.balance;owned.clear();d.owned.forEach(([k,v])=>owned.set(k,v));
       showBalance();collection();saved=JSON.stringify(snapshot());
     }
@@ -2303,7 +2355,7 @@ db.auth.onAuthStateChange((_,s)=>{if(s&&session)session=s;}); // erneuerte Anmel
   if(error){alert("Spielstand konnte nicht geladen werden. Bitte lade die Seite neu.");return;}
   if(found){
     const d=found.data;
-    balance=d.balance;window.doomTable.set(d.table);
+    balance=d.balance;if(d.table)window.doomTable.set(d.table);
     d.owned.forEach(([k,v])=>owned.set(k,v));pulls=d.pulls;rev=d.rev||0;collection();pity();
   }else balance=START;
   showBalance();
@@ -2313,10 +2365,11 @@ db.auth.onAuthStateChange((_,s)=>{if(s&&session)session=s;}); // erneuerte Anmel
   // Auf der Startseite den Discord-Namen anzeigen
   const dn=document.getElementById("dname");dn.textContent=name;dn.classList.remove("off");dn.style.cssText="font-size:1.2rem;overflow-wrap:anywhere";
   document.querySelector(".user .pic").textContent=name[0].toUpperCase();
-  if(found)saved=JSON.stringify(snapshot());
+  if(found&&!found.data.reset)saved=JSON.stringify(snapshot());
   ready=true;
   await save();
   startTrading(name);
+  startAdmin();
   setInterval(save,3000);
   addEventListener("pagehide",saveNow);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)saveNow();});
