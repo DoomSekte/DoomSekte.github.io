@@ -2166,7 +2166,7 @@ function startTrading(myName){
   async function poll(){
     const {data,error}=await db.from("trades").select("*").in("status",["request","open"]);
     await sync();
-    if(error)return;
+    if(error){if(!pop.dataset.err){pop.dataset.err=1;alert("Handel kann nicht geladen werden: "+error.message);}return;}
     const changed=JSON.stringify(data.map(t=>[t.id,t.status]))!==JSON.stringify(offers.map(t=>[t.id,t.status]));
     offers=data;
     const incoming=offers.filter(t=>t.status==="request"&&t.to_id===me);
