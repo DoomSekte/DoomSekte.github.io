@@ -686,7 +686,7 @@ $("exgo").before(exMax);
 $("exgo").onclick=()=>{
   const c=+$("exr").value;
   if(c<1||chips<c*rate())return;
-  chips-=c*rate();balance+=c;
+  chips-=c*rate();balance+=c;gstat.tausch=(gstat.tausch||0)+c;
   sfx("cash");
   $("exr").value=0;
   showBalance();$("broke").hidden=true;draw();
