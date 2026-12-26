@@ -2548,8 +2548,12 @@ function startTrading(myName){
     timer=setInterval(()=>{paint();if(++count%4===0)tick();},250);
   }
   const ch=db.channel("online",{config:{presence:{key:me}}});
-  ch.on("presence",{event:"sync"},()=>{online=ch.presenceState();if(dlg.open&&!room)render();})
-    .subscribe(s=>{if(s==="SUBSCRIBED")ch.track({name:myName});});
+  ch.on("presence",{event:"sync"},()=>{online=ch.presenceState();if(dlg.open&&!room)render();window.doomProfileList?.();})
+    .subscribe(s=>{if(s==="SUBSCRIBED"){sent="";send();}});
+  let sent="";
+  const send=()=>{const d={...window.doomProfile?.(),name:myName},t=JSON.stringify(d);if(t!==sent){sent=t;ch.track(d);}};
+  window.doomOnline=()=>Object.entries(online).filter(([id])=>id!==me).map(([,p])=>p[p.length-1]);
+  setInterval(send,5000);
   poll();setInterval(poll,2000);
 }
 
@@ -2669,30 +2673,63 @@ const slot=(title,a)=>{
   else d.append(el("div","–"));
   return d;
 };
-const show=()=>{
+// Spielzeit: pausiert nach 5 Minuten ohne Eingabe (AFK), verdient wird weiter
+const AFK=5*60*1000;let lastAct=Date.now(),lastTick=Date.now(),pending=0;
+const isAfk=()=>Date.now()-lastAct>=AFK;
+const flush=()=>{if(pending){gstat.time=(gstat.time||0)+pending;pending=0;}};
+["pointerdown","pointermove","keydown","wheel","touchstart"].forEach(t=>addEventListener(t,e=>{
+  if(!e.isTrusted)return;
+  const back=isAfk();lastAct=Date.now();
+  if(back){lastTick=lastAct;window.doomProfileList?.();}
+},{capture:true,passive:true}));
+setInterval(()=>{
+  const now=Date.now();
+  if(!isAfk())pending+=Math.min(5000,now-lastTick)/1000;
+  lastTick=now;
+  if(pending>=15)flush();
+},1000);
+addEventListener("pagehide",flush,true);
+const dur=sec=>{const m=Math.floor((Number(sec)||0)/60);return m<60?m+" Min.":Math.floor(m/60)+" Std. "+m%60+" Min.";};
+// Eigene Profildaten, die auch die anderen Online-Spieler sehen
+const mine=()=>{
   const have=art.filter(a=>owned.get(a[0]));
-  const total=have.reduce((s,a)=>s+owned.get(a[0]),0);
-  const rare=[...have].sort((a,b)=>a[2]-b[2])[0];
   keepFirst();
-  const first=art.find(a=>a[0]===firstCard);
+  const rare=[...have].sort((a,b)=>a[2]-b[2])[0];
+  return {afk:isAfk(),time:Math.floor(((gstat.time||0)+pending)/60)*60,name:document.querySelector(".user b").textContent,avatar:window.doomAvatar||"",rank:$("rank").textContent,
+    total:have.reduce((s,a)=>s+owned.get(a[0]),0),kinds:have.length,balance,won:gstat.won,lost:gstat.lost,
+    first:firstCard,rare:rare?rare[0]:""};
+};
+window.doomProfile=mine;
+const list=el("div");list.style.cssText="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px";
+const fillList=()=>{
+  const others=window.doomOnline?window.doomOnline():null;
+  list.replaceChildren(...(others||[]).map(o=>{const c=el("button",o.afk?"💤 "+o.name+" (AFK)":"🟢 "+o.name,"btn");c.type="button";c.onclick=()=>show(o);return c;}));
+  if(!others||!others.length)list.append(el("span",others?"Gerade ist sonst niemand online.":"Melde dich auf der Online-Seite mit Discord an, um andere zu sehen."));
+};
+window.doomProfileList=()=>{if(dlg.open)fillList();};
+const show=other=>{
+  const d=other||mine(),card=n=>art.find(a=>a[0]===n),num=v=>fmt(Number(v)||0);
   let pic;
-  if(window.doomAvatar){pic=el("img",undefined,"pf-pic");pic.src=window.doomAvatar;pic.alt="Discord Profilbild";}
+  // nur Discord-Bilder laden
+  if(String(d.avatar).startsWith("https://cdn.discordapp.com/")){pic=el("img",undefined,"pf-pic");pic.src=d.avatar;pic.alt="Discord Profilbild";}
   else pic=el("div","☠","pf-pic");
   const info=el("div");
-  info.append(el("h2",document.querySelector(".user b").textContent));
-  [["Rang",$("rank").textContent],["Karten insgesamt",fmt(total)],["Verschiedene Karten",have.length+" von "+art.length],
-   ["Credits",fmt(balance)],["Beim Gambling gewonnen","+"+fmt(gstat.won)],["Beim Gambling verloren","-"+fmt(gstat.lost)]]
+  info.append(el("h2",d.name+(d.afk?" 💤 AFK":"")));
+  [["Spielzeit",dur(d.time)],["Rang",d.rank??"–"],["Karten insgesamt",num(d.total)],["Verschiedene Karten",(Number(d.kinds)||0)+" von "+art.length],
+   ["Credits",num(d.balance)],["Beim Gambling gewonnen","+"+num(d.won)],["Beim Gambling verloren","-"+num(d.lost)]]
     .forEach(([k,v])=>{const p=el("p");p.append(el("span",k),el("b",v));info.append(p);});
   const cards=el("div",undefined,"pf-cards");
-  cards.append(slot("1. Karte",first),slot("Seltenste Karte",rare));
+  cards.append(slot("1. Karte",card(d.first)),slot("Seltenste Karte",card(d.rare)));
   const grid=el("div",undefined,"pf");grid.append(pic,info,cards);
-  const close=el("button","Schließen","btn pf-x");close.type="button";close.onclick=()=>dlg.close();
-  dlg.replaceChildren(grid,close);dlg.showModal();
+  const close=el("button",other?"← Mein Profil":"Schließen","btn pf-x");close.type="button";close.onclick=other?()=>show():()=>dlg.close();
+  const head=el("h2","Online");head.style.marginTop="18px";
+  fillList();
+  dlg.replaceChildren(grid,head,list,close);if(!dlg.open)dlg.showModal();
 };
-const tab=el("button","👤 Profil");tab.type="button";tab.onclick=show;
+const tab=el("button","👤 Profil");tab.type="button";tab.onclick=()=>show();
 document.querySelector("body>nav").append(tab);
 const user=document.querySelector("body>header .user");
-user.tabIndex=0;user.setAttribute("role","button");user.onclick=show;
+user.tabIndex=0;user.setAttribute("role","button");user.onclick=()=>show();
 user.onkeydown=e=>{if(e.key==="Enter")show();};
 })();
 </script>
@@ -2717,7 +2754,7 @@ user.onkeydown=e=>{if(e.key==="Enter")show();};
 (()=>{
 const sec=document.createElement("section");sec.id="upg";sec.hidden=true;sec.setAttribute("aria-label","Upgrader");
 // [Chance in %, Faktor]
-const LV=[[75,1.5],[50,2],[25,4],[10,10],[5,20]];
+const LV=[[60,1.5],[45,2],[22.5,4],[9,10],[4.5,20]]; // Chance in %, Faktor: im Schnitt 90 % zurück wie im Tower
 sec.innerHTML='<div class="u-panel"><label for="ubet">Einsatz (Doom Credits, max. 10.000)</label><input id="ubet" type="number" min="0" step="1" value="0" inputmode="numeric"><div class="u-row"><button type="button" data-u="half">½</button><button type="button" data-u="double">2×</button><button type="button" data-u="max">Max</button></div><div class="u-row" id="ulv"></div><button type="button" class="btn" id="ugo">UPGRADE</button><p id="usay" role="status">Wähle Einsatz und Chance.</p></div><div class="u-stage"><div class="u-wheel" id="uwheel"><div class="u-mid" id="umid"></div><div class="u-arm" id="uarm"></div></div><b id="uwin"></b></div>';
 document.querySelector("main").append(sec);
 const inp=$("ubet"),go=$("ugo"),say=$("usay"),arm=$("uarm");
@@ -2727,11 +2764,11 @@ const set=v=>{inp.value=Math.min(MAXBET,balance,Math.max(0,Math.floor(v)||0));in
 const info=()=>{
   const [c,f]=LV[lv],st=Math.max(0,Math.floor(+inp.value)||0);
   $("uwheel").style.setProperty("--c",c);
-  $("umid").innerHTML=c+" %<small>"+f.toLocaleString("de-DE")+"×</small>";
+  $("umid").innerHTML=c.toLocaleString("de-DE")+" %<small>"+f.toLocaleString("de-DE")+"×</small>";
   $("uwin").textContent="Möglicher Gewinn: "+fmt(Math.floor(st*f))+" Credits";
 };
 LV.forEach(([c,f],i)=>{
-  const b=document.createElement("button");b.type="button";b.innerHTML=c+" %<br><small>"+f.toLocaleString("de-DE")+"×</small>";
+  const b=document.createElement("button");b.type="button";b.innerHTML=c.toLocaleString("de-DE")+" %<br><small>"+f.toLocaleString("de-DE")+"×</small>";
   if(i===lv)b.className="on";
   b.onclick=()=>{lv=i;[...$("ulv").children].forEach(x=>x.classList.toggle("on",x===b));info();};
   $("ulv").append(b);
@@ -3063,7 +3100,8 @@ go.onclick=()=>{
   if(stake<1){say.textContent=balance?"Setz mindestens 1 Credit.":"Du bist pleite.";$("broke").hidden=balance>0;return;}
   busy=true;lock(true);
   balance-=stake;gBet(stake);showBalance();
-  const res=[roll(),roll(),roll()];
+  let res=[roll(),roll(),roll()];
+  if((res.every(x=>x===res[0])||res.filter(x=>x[0]==="🍒").length===2)&&Math.random()<.04)res=[roll(),roll(),roll()];
   say.textContent="Die Walzen drehen …";
   const box=sec.querySelector(".reels");box.classList.remove("miss");
   reels.forEach(el=>el.classList.remove("hit"));
@@ -3111,21 +3149,21 @@ nav.addEventListener("click",e=>{
 #plinko button:disabled,#plinko input:disabled{opacity:.5;cursor:default}
 </style>
 <script>
-// Plinko: 10 Reihen, Auszahlung im Schnitt ca. 96 %
+// Plinko: 10 Reihen
 (()=>{
 const MULT=[20,5,2,1.1,.7,.4,.7,1.1,2,5,20],W=440,H=420,DX=36,DY=33,ROWS=10;
 const sec=document.createElement("section");sec.id="plinko";sec.hidden=true;sec.setAttribute("aria-label","Plinko");
-sec.innerHTML='<h2>🔻 Doom Plinko</h2><canvas width="'+W+'" height="'+H+'" role="img" aria-label="Plinko-Brett"></canvas><p id="plmsg" aria-live="polite">Setz deinen Einsatz und lass die Kugel fallen.</p><label for="plbet">Einsatz (Doom Credits, max. 10.000)</label><input id="plbet" type="number" min="1" step="1" value="100" inputmode="numeric"><div class="q"><button type="button" data-p2="half">½</button><button type="button" data-p2="double">2×</button><button type="button" data-p2="max">Max</button></div><button type="button" class="btn" id="plgo">KUGEL FALLEN LASSEN</button>';
+sec.innerHTML='<h2>🔻 Doom Plinko</h2><canvas width="'+W+'" height="'+H+'" role="img" aria-label="Plinko-Brett"></canvas><p id="plmsg" aria-live="polite">Setz deinen Einsatz und lass die Kugel fallen.</p><label for="plbet">Einsatz (Doom Credits, max. 10.000)</label><input id="plbet" type="number" min="1" step="1" value="100" inputmode="numeric"><div class="q"><button type="button" data-p2="half">½</button><button type="button" data-p2="double">2×</button><button type="button" data-p2="max">Max</button></div><label>Kugeln pro Klick</label><div class="q" role="group" aria-label="Kugeln pro Klick"><button type="button" data-nb="1" aria-pressed="true" style="outline:2px solid #3ee68a">1</button><button type="button" data-nb="5" aria-pressed="false">5</button><button type="button" data-nb="10" aria-pressed="false">10</button></div><button type="button" class="btn" id="plgo">KUGEL FALLEN LASSEN</button>';
 document.querySelector("main").append(sec);
 const inp=$("plbet"),say=$("plmsg"),go=$("plgo"),g=sec.querySelector("canvas").getContext("2d");
-let busy=false;const lit={};
-(window.doomActive||=[]).push(()=>busy);
+let count=1,running=false,litUntil=0;const balls=[],lit={},STEP=230,MAXBALLS=50;
+(window.doomActive||=[]).push(()=>balls.length>0);
 const set=v=>inp.value=Math.min(MAXBET,balance,Math.max(0,Math.floor(v)||0));
-const lock=on=>sec.querySelectorAll("button,input").forEach(e=>e.disabled=on);
+sec.querySelectorAll("[data-nb]").forEach(b=>b.onclick=()=>{count=+b.dataset.nb;sec.querySelectorAll("[data-nb]").forEach(o=>{o.style.outline=o===b?"2px solid #3ee68a":"";o.setAttribute("aria-pressed",o===b);});});
 sec.querySelectorAll("[data-p2]").forEach(b=>b.onclick=()=>set({half:+inp.value/2,double:+inp.value*2,max:balance}[b.dataset.p2]));
 inp.onchange=()=>set(+inp.value);
 const circle=(x,y,r,c,glow)=>{g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=c;g.shadowColor=c;g.shadowBlur=glow;g.fill();g.shadowBlur=0;};
-const paint=ball=>{
+const paint=points=>{
   const now=performance.now();
   g.clearRect(0,0,W,H);
   for(let i=0;i<ROWS;i++)for(let j=0;j<i+3;j++){
@@ -3138,36 +3176,51 @@ const paint=ball=>{
     g.fillStyle=hot?"#fff":m>=5?"#ff4b4b":m>=2?"#ff9f1c":m>=1?"#ffd23f":"#27c76f";
     g.fillRect(x-16,y,32,28);g.fillStyle="#04140a";g.fillText(m.toLocaleString("de-DE")+"×",x,y+14);
   });
-  if(ball)circle(ball[0],ball[1],8,"#d8ff5a",16);
+  points.forEach(([px,py])=>circle(px,py,8,"#d8ff5a",16));
 };
-go.onclick=()=>{
-  if(busy)return;
-  set(+inp.value);const stake=+inp.value;
-  if(stake<1){say.textContent=balance?"Setz mindestens 1 Credit.":"Du bist pleite.";$("broke").hidden=balance>0;return;}
-  busy=true;lock(true);
-  balance-=stake;gBet(stake);showBalance();say.textContent="Die Kugel fällt …";
-  // Weg vorab auslosen: pro Reihe links oder rechts
-  const path=[[W/2,10]];let r=0;const hits=[];
-  for(let i=0;i<ROWS;i++){path.push([W/2+(r-i/2)*DX,50+i*DY-11]);hits.push(i+":"+(r+1));r+=Math.random()<.5?0:1;}
-  path.push([W/2+(r-5)*DX,385]);
-  const STEP=230,t0=performance.now();let last=0;
-  const frame=now=>{
-    const t=Math.max(0,now-t0)/STEP,s=Math.min(path.length-1,Math.floor(t));
-    while(last<s){if(last<hits.length)lit[hits[last]]=now;last++;}
+const land=(ball,now)=>{
+  const {r,stake}=ball,w=Math.floor(stake*MULT[r]);
+  lit["s"+r]=now;litUntil=now+1000;
+  balance+=w;gPay(stake,w);showBalance();
+  say.textContent=MULT[r].toLocaleString("de-DE")+"×: "+(w>stake?"Gewonnen! +"+fmt(w)+" Credits.":fmt(w)+" von "+fmt(stake)+" Credits zurück.");
+};
+// Eine gemeinsame Animation für alle Kugeln
+const frame=now=>{
+  const points=[];
+  for(let k=balls.length-1;k>=0;k--){
+    const ball=balls[k],{path,hits}=ball;
+    if(now<ball.t0)continue;
+    const t=(now-ball.t0)/STEP,s=Math.min(path.length-1,Math.floor(t));
+    while(ball.last<s){if(ball.last<hits.length)lit[hits[ball.last]]=now;ball.last++;}
     if(s<path.length-1){
       const p=t-s,[ax,ay]=path[s],[bx,by]=path[s+1],hop=s?16*4*p*(1-p):0;
-      paint([ax+(bx-ax)*p,ay+(by-ay)*p*p-hop]);
-      return requestAnimationFrame(frame);
-    }
-    lit["s"+r]=now;
-    const w=Math.floor(stake*MULT[r]);
-    balance+=w;gPay(stake,w);showBalance();busy=false;lock(false);$("broke").hidden=balance>0;
-    say.textContent=MULT[r].toLocaleString("de-DE")+"×: "+(w>stake?"Gewonnen! +"+fmt(w)+" Credits.":fmt(w)+" von "+fmt(stake)+" Credits zurück.");
-    const fade=()=>{paint();if(!busy&&performance.now()-now<1000)requestAnimationFrame(fade);};fade();
-  };
-  requestAnimationFrame(frame);
+      points.push([ax+(bx-ax)*p,ay+(by-ay)*p*p-hop]);
+    }else{balls.splice(k,1);land(ball,now);}
+  }
+  paint(points);
+  if(!balls.length)$("broke").hidden=balance>0;
+  if(balls.length||now<litUntil)requestAnimationFrame(frame);else running=false;
 };
-paint();
+const drop=(stake,delay)=>{
+  balance-=stake;gBet(stake);
+  // Weg vorab auslosen: pro Reihe links oder rechts
+  const path=[[W/2,10]],hits=[];let r=0;
+  let turns=Array.from({length:ROWS},()=>Math.random()<.5?0:1);
+  if(MULT[turns.reduce((a,b)=>a+b)]>=2&&Math.random()<.15)turns=turns.map(()=>Math.random()<.5?0:1);
+  for(let i=0;i<ROWS;i++){path.push([W/2+(r-i/2)*DX,50+i*DY-11]);hits.push(i+":"+(r+1));r+=turns[i];}
+  path.push([W/2+(r-5)*DX,385]);
+  balls.push({stake,path,hits,r,last:0,t0:performance.now()+delay});
+};
+go.onclick=()=>{
+  set(+inp.value);const stake=+inp.value;
+  if(stake<1){say.textContent=balance?"Setz mindestens 1 Credit.":"Du bist pleite.";$("broke").hidden=balance>0||balls.length>0;return;}
+  const num=Math.min(count,MAXBALLS-balls.length,Math.floor(balance/stake));
+  if(num<1){say.textContent="Zu viele Kugeln unterwegs, warte kurz.";return;}
+  for(let k=0;k<num;k++)drop(stake,k*180);
+  showBalance();say.textContent=num>1?num+" Kugeln fallen …":"Die Kugel fällt …";
+  if(!running){running=true;requestAnimationFrame(frame);}
+};
+paint([]);
 // Reiter zwischen Tower of Doom und Black Jack
 const nav=document.querySelector("body>nav"),tab=document.createElement("button");
 tab.type="button";tab.textContent="🔻 Plinko";
