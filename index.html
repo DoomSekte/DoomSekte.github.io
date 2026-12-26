@@ -3335,7 +3335,7 @@ const addSell=name=>{
     // wenn danach keine mehr übrig ist, erst nachfragen
     if(k===have&&!sure){sure=true;return paint();}
     if(have>k)owned.set(name,have-k);else owned.delete(name);
-    balance+=k*price;showBalance();collection();
+    gstat.verkauf=(gstat.verkauf||0)+k*price;balance+=k*price;showBalance();collection();
     window.doomSaveSold?.(name);
     sure=false;n=1;note=k+"× verkauft: +"+fmt(k*price)+" Credits"+(have>k?" · noch "+(have-k):"");
     paint();
