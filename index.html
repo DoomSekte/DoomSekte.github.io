@@ -2215,6 +2215,27 @@ async function save(){
   busy=false;
   return ok;
 }
+// Nach einem Verkauf: sofort speichern und prüfen, ob es wirklich in der Datenbank steht
+window.doomSaveSold=async name=>{
+  if(!ready)return;
+  while(busy)await new Promise(r=>setTimeout(r,100));
+  busy=true;
+  let problem="";
+  try{
+    const data=snapshot(),have=owned.get(name)||0;
+    const {error}=await db.from("saves").upsert(row(data));
+    if(error)problem=error.message;
+    else{
+      saved=JSON.stringify(data);
+      const {data:f,error:e2}=await db.from("saves").select("data").eq("user_id",session.user.id).maybeSingle();
+      const there=f?(new Map(f.data.owned).get(name)||0):0;
+      if(e2)problem=e2.message;
+      else if(there!==have){saved="";problem="Server hat "+there+" statt "+have+" (rev "+f.data.rev+", lokal "+rev+")";}
+    }
+  }catch(e){problem=e.message;}
+  busy=false;
+  if(problem)alert("Verkauf wurde NICHT gespeichert: "+problem);
+};
 // beim Schließen oder Wegwechseln sofort speichern
 function saveNow(){
   if(!ready)return;
@@ -2299,8 +2320,8 @@ function startNext(){
     working=true;
     try{
       // erst die verbrauchte Festlegung löschen, sonst käme die Karte doppelt
-      if(used){const {error}=await db.rpc("next_card_used",{p_card:used});if(error)return;used=null;}
-      const {data,error}=await db.rpc("my_next_card");
+      if(used){const {error}=await db.rpc("streak_used",{p_card:used});if(error)return;used=null;}
+      const {data,error}=await db.rpc("my_streak");
       if(!error&&!used)window.doomNext=data||null;
     }finally{working=false;}
   };
@@ -2335,6 +2356,8 @@ async function startAdmin(){
   art.forEach(a=>card.append(new Option(a[0],a[0])));
   const run=async(fn,args,ok)=>{const {error}=await db.rpc(fn,args);alert(error?error.message:ok);return !error;};
   const gift=async(c,k,n)=>{if(!who.value)return alert("Kein Spieler ausgewählt.");if(await run("admin_gift",{p_user:who.value,p_credits:c,p_card:k,p_n:n,p_text:note.value.trim()},"Gesendet!"))note.value="";};
+  const streak=document.createElement("input");
+  streak.type="number";streak.min=1;streak.max=100;streak.value=3;streak.setAttribute("aria-label","Wie viele Packs hintereinander");
   let taps=0,timer;
   const reset=make("button","",async()=>{
     clearTimeout(timer);
@@ -2379,9 +2402,17 @@ async function startAdmin(){
   dlg.append(make("h2","👑 Admin"),flags,make("h3","Spieler"),who,triple("Diesen Spieler zurücksetzen (3×)",()=>who.value&&resetOne(who.value)),note,
     credits,make("button","Credits geben",()=>{const c=Math.trunc(+credits.value);if(c)gift(c,"",1);}),
     card,count,make("button","Karte geben",()=>gift(0,card.value,Math.trunc(+count.value))),
+    make("button","Karte wegnehmen",async()=>{const n=Math.trunc(+count.value);
+      if(!who.value)return alert("Kein Spieler ausgewählt.");
+      if(n<1||!confirm(n+"× "+card.value+" wirklich wegnehmen?"))return;
+      await run("admin_take_card",{p_user:who.value,p_card:card.value,p_n:n},"Karte weggenommen.");}),
     make("h3","Nächste Karte aus dem Pack (Spieler und Karte oben wählen)"),
-    make("button","🎯 Als nächste Karte festlegen",()=>who.value?run("admin_set_next",{p_user:who.value,p_card:card.value},"Festgelegt: "+card.value):alert("Kein Spieler ausgewählt.")),
-    make("button","Festlegung aufheben",()=>who.value&&run("admin_set_next",{p_user:who.value,p_card:""},"Festlegung aufgehoben.")),
+    streak,
+    make("button","🎯 So oft hintereinander festlegen",()=>{const n=Math.trunc(+streak.value);
+      if(!who.value)return alert("Kein Spieler ausgewählt.");
+      if(n<1||n>100)return alert("Bitte 1 bis 100 eingeben.");
+      run("admin_set_streak",{p_user:who.value,p_card:card.value,p_n:n},card.value+" kommt in den nächsten "+n+" Packs.");}),
+    make("button","Festlegung aufheben",()=>who.value&&run("admin_set_streak",{p_user:who.value,p_card:"",p_n:0},"Festlegung aufgehoben.")),
     make("h3","Für alle"),make("button","🍀 2x Glück für 1h",()=>run("admin_luck",{p_minutes:60},"2x Glück läuft für 1 Stunde.")),
     make("button","Glück beenden",()=>run("admin_luck",{p_minutes:0},"2x Glück beendet.")),
     make("br"),reset,make("button","Schließen",()=>dlg.close()));
@@ -3305,6 +3336,7 @@ const addSell=name=>{
     if(k===have&&!sure){sure=true;return paint();}
     if(have>k)owned.set(name,have-k);else owned.delete(name);
     balance+=k*price;showBalance();collection();
+    window.doomSaveSold?.(name);
     sure=false;n=1;note=k+"× verkauft: +"+fmt(k*price)+" Credits"+(have>k?" · noch "+(have-k):"");
     paint();
   };
