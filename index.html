@@ -1005,9 +1005,9 @@ const openPacks=n=>{
     let r=Math.random()*art.reduce((s,a)=>s+w(a),0);const k=art.find(a=>(r-=w(a))<0)||art[0];
     if(k[1]==="Doom"||k[1]==="Duo"||k[1]==="Exklusiv")pulls=0; // True Gold oder Duo setzt das Pity zurück
     return k;});
-  // vom Admin festgelegte Karte ersetzt die erste Karte des Packs
-  const fest=art.find(a=>a[0]===window.doomNext);
-  if(fest){got[0]=fest;window.doomNextUsed();}
+  // vom Admin festgelegte Karte füllt so viele Karten, wie noch übrig sind
+  const fest=art.find(a=>a[0]===window.doomNext?.card);
+  if(fest){const k=Math.min(got.length,window.doomNext.n);got.fill(fest,0,k);window.doomNextUsed(k);}
   pity();
   const neu=[...new Set(got.filter(a=>!owned.get(a[0])))];
   if(!firstCard&&!owned.size)firstCard=got[0][0];
@@ -2320,12 +2320,12 @@ function startNext(){
     working=true;
     try{
       // erst die verbrauchte Festlegung löschen, sonst käme die Karte doppelt
-      if(used){const {error}=await db.rpc("streak_used",{p_card:used});if(error)return;used=null;}
+      if(used){const {error}=await db.rpc("streak_used",{p_card:used.card,p_n:used.n});if(error)return;used=null;}
       const {data,error}=await db.rpc("my_streak");
       if(!error&&!used)window.doomNext=data||null;
     }finally{working=false;}
   };
-  window.doomNextUsed=()=>{used=window.doomNext;window.doomNext=null;check();};
+  window.doomNextUsed=n=>{used={card:window.doomNext.card,n};window.doomNext=null;check();};
   check();setInterval(check,3000);
 }
 // ---------- Admin: Seite bei allen neu laden ----------
@@ -2357,7 +2357,7 @@ async function startAdmin(){
   const run=async(fn,args,ok)=>{const {error}=await db.rpc(fn,args);alert(error?error.message:ok);return !error;};
   const gift=async(c,k,n)=>{if(!who.value)return alert("Kein Spieler ausgewählt.");if(await run("admin_gift",{p_user:who.value,p_credits:c,p_card:k,p_n:n,p_text:note.value.trim()},"Gesendet!"))note.value="";};
   const streak=document.createElement("input");
-  streak.type="number";streak.min=1;streak.max=100;streak.value=3;streak.setAttribute("aria-label","Wie viele Packs hintereinander");
+  streak.type="number";streak.min=1;streak.max=1000;streak.value=50;streak.setAttribute("aria-label","Wie viele Karten am Stück");
   let taps=0,timer;
   const reset=make("button","",async()=>{
     clearTimeout(timer);
@@ -2408,10 +2408,10 @@ async function startAdmin(){
       await run("admin_take_card",{p_user:who.value,p_card:card.value,p_n:n},"Karte weggenommen.");}),
     make("h3","Nächste Karte aus dem Pack (Spieler und Karte oben wählen)"),
     streak,
-    make("button","🎯 So oft hintereinander festlegen",()=>{const n=Math.trunc(+streak.value);
+    make("button","🎯 So viele am Stück festlegen",()=>{const n=Math.trunc(+streak.value);
       if(!who.value)return alert("Kein Spieler ausgewählt.");
-      if(n<1||n>100)return alert("Bitte 1 bis 100 eingeben.");
-      run("admin_set_streak",{p_user:who.value,p_card:card.value,p_n:n},card.value+" kommt in den nächsten "+n+" Packs.");}),
+      if(n<1||n>1000)return alert("Bitte 1 bis 1000 eingeben.");
+      run("admin_set_streak",{p_user:who.value,p_card:card.value,p_n:n},"Die nächsten "+n+" Karten sind "+card.value+".");}),
     make("button","Festlegung aufheben",()=>who.value&&run("admin_set_streak",{p_user:who.value,p_card:"",p_n:0},"Festlegung aufgehoben.")),
     make("h3","Für alle"),make("button","🍀 2x Glück für 1h",()=>run("admin_luck",{p_minutes:60},"2x Glück läuft für 1 Stunde.")),
     make("button","Glück beenden",()=>run("admin_luck",{p_minutes:0},"2x Glück beendet.")),
