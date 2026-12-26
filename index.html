@@ -353,7 +353,8 @@ const $=id=>document.getElementById(id);
 const all=q=>[...document.querySelectorAll(q)];
 const fmt=v=>v.toLocaleString("de-DE");
 const MAXBET=10000; // höchster Einsatz auf einmal
-const MAXBAL=50000; // mehr Credits kann niemand haben
+const MAXBAL=Infinity; // kein Credit-Limit
+const MAXCHIP=250000; // mehr Doom Chips kann niemand haben
 let balance=250,n=3,stake=0,floor=0,playing=false,traps=[];
 (window.doomActive||=[]).push(()=>playing);
 // Profil: Gambling-Bilanz und erste gezogene Karte
@@ -548,7 +549,7 @@ function sfx(name,vol=1,mult=1){
 // +X steigt von der Münze auf, der Zähler hüpft
 function reward(o){
   const gain=lvl.value*(o.mult||1);
-  chips+=gain;draw();
+  chips=Math.min(MAXCHIP,chips+gain);draw();
   const p=document.createElement("span");
   p.className="plus";p.textContent="+"+gain+" Doom Chip"+(gain>1?"s":"");
   p.style.left=o.x+"%";p.style.top=o.y+"%";
@@ -817,7 +818,7 @@ window.doomTable={
   get:()=>({chips,lvl:{...lvl},rebirth}),
   rebirth:()=>rebirth,
   set:t=>{
-    chips=t.chips;Object.assign(lvl,t.lvl);rebirth=t.rebirth||0;
+    chips=Math.min(MAXCHIP,t.chips||0);Object.assign(lvl,t.lvl);rebirth=t.rebirth||0;
     max.helper=[10,15,20][lvl.helperMax];
     for(let i=1;i<lvl.coin;i++)addCoin();
     for(let i=0;i<lvl.silver;i++)addCoin("silver");
@@ -3058,7 +3059,16 @@ sec.innerHTML='<h2>🎰 Doom Slots</h2><div class="reels"><span>☠️</span><sp
 document.querySelector("main").append(sec);
 const inp=$("slbet"),say=$("slmsg"),go=$("slgo"),reels=[...sec.querySelectorAll(".reels span")];
 let busy=false;
-(window.doomActive||=[]).push(()=>busy);
+(window.doomActive||=[]).push(()=>busy||left>0);
+let count=1,left=0,done=0,net=0,stake=0;
+const pick=document.createElement("div");pick.style.cssText="display:grid;grid-template-columns:repeat(4,1fr);gap:8px";
+const picks=[1,10,50,100].map(n=>{const e=document.createElement("button");e.type="button";e.className="btn";e.textContent=n+"×";
+  e.onclick=()=>{count=n;mark();};return e;});
+const mark=()=>picks.forEach((e,i)=>{const on=[1,10,50,100][i]===count;e.style.outline=on?"3px solid #fff":"";e.setAttribute("aria-pressed",on);});
+pick.append(...picks);mark();
+const stop=document.createElement("button");stop.type="button";stop.className="btn";stop.textContent="STOPP";stop.hidden=true;
+stop.onclick=()=>{left=Math.min(left,busy?1:0);stop.hidden=true;if(!left)finish();};
+go.before(pick);go.after(stop);
 const set=v=>inp.value=Math.min(MAXBET,balance,Math.max(0,Math.floor(v)||0));
 const roll=()=>{let r=Math.random()*20;return SYM.find(s=>(r-=s[1])<0);};
 const lock=on=>sec.querySelectorAll("button,input").forEach(e=>e.disabled=on);
@@ -3094,33 +3104,48 @@ const countUp=w=>{
 };
 sec.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>set({half:+inp.value/2,double:+inp.value*2,max:balance}[b.dataset.s]));
 inp.onchange=()=>set(+inp.value);
+let timer=0;
+const finish=()=>{
+  clearTimeout(timer);lock(false);stop.hidden=true;
+  say.textContent=done+" Drehungen: "+(net>=0?"+":"-")+fmt(Math.abs(net))+" Credits."+(balance<stake?" Geld reicht nicht mehr.":"");
+  $("broke").hidden=balance>0;
+};
 go.onclick=()=>{
-  if(busy)return;
-  set(+inp.value);const stake=+inp.value;
+  if(busy||left)return;
+  set(+inp.value);stake=+inp.value;
   if(stake<1){say.textContent=balance?"Setz mindestens 1 Credit.":"Du bist pleite.";$("broke").hidden=balance>0;return;}
-  busy=true;lock(true);
+  left=count;done=0;net=0;stop.hidden=count===1;
+  play();
+};
+const play=()=>{
+  const auto=count>1;
+  busy=true;lock(true);stop.disabled=false;
   balance-=stake;gBet(stake);showBalance();
   let res=[roll(),roll(),roll()];
   if((res.every(x=>x===res[0])||res.filter(x=>x[0]==="🍒").length===2)&&Math.random()<.04)res=[roll(),roll(),roll()];
-  say.textContent="Die Walzen drehen …";
+  say.textContent=auto?"Drehung "+(done+1)+" von "+count+" …":"Die Walzen drehen …";
   const box=sec.querySelector(".reels");box.classList.remove("miss");
   reels.forEach(el=>el.classList.remove("hit"));
   // zwei gleiche vorne: die letzte Walze dreht länger
-  const tense=res[0]===res[1],time=calm?[100,200,300]:[1400,1900,tense?3800:2400];
-  res.forEach((s,i)=>spin(i,s[0],time[i],14+i*7+(tense&&i===2?14:0)));
-  if(tense&&!calm)setTimeout(()=>{reels[2].classList.add("tense");say.textContent="Kommt die dritte? …";},time[1]);
+  const tense=res[0]===res[1],time=calm?[100,200,300]:auto?[350,500,650]:[1400,1900,tense?3800:2400];
+  res.forEach((s,i)=>spin(i,s[0],time[i],auto?6+i*3:14+i*7+(tense&&i===2?14:0)));
+  if(tense&&!calm&&!auto)setTimeout(()=>{reels[2].classList.add("tense");say.textContent="Kommt die dritte? …";},time[1]);
   setTimeout(()=>{
     reels[2].classList.remove("tense");
     const same=res.every(s=>s===res[0]),cherry=res.filter(s=>s[0]==="🍒").length;
     const f=same?res[0][2]:cherry===2?TWO:0;
     const w=Math.floor(stake*f);
-    busy=false;lock(false);
+    busy=false;done++;net+=w-stake;left=Math.max(0,left-1);
+    if(balance+w<stake)left=0;
+    lock(left>0);stop.disabled=false;
     if(w){
       balance+=w;gPay(stake,w);
       reels.forEach((el,i)=>{if(same||res[i][0]==="🍒")el.classList.add("hit");});
-      countUp(w);rain(f>=20?90:f>=4?30:10);
+      if(auto){say.textContent="Gewonnen! +"+fmt(w)+" Credits.";if(f>=20)rain(40);}else{countUp(w);rain(f>=20?90:f>=4?30:10);}
     }else{say.textContent="Verloren, "+fmt(stake)+" Credits weg.";void box.offsetWidth;box.classList.add("miss");}
-    showBalance();$("broke").hidden=balance>0;
+    showBalance();
+    if(!auto){$("broke").hidden=balance>0;return;}
+    if(left)timer=setTimeout(play,450);else finish();
   },time[2]);
 };
 // Reiter zwischen Black Jack und Dooms Roulette
