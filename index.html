@@ -302,7 +302,7 @@ try{Object.assign(CFG,JSON.parse(localStorage.getItem("dooms-cfg")));}catch(e){}
  <section id="roul" aria-label="Dooms Roulette" hidden>
   <div class="wheelbox"><div class="pin" aria-hidden="true"></div><canvas id="wheel" width="420" height="420" role="img" aria-label="Roulette-Rad"></canvas></div>
   <div class="rpanel">
-   <label for="rbet">Einsatz (Doom Credits, max. 10.000)</label>
+   <label for="rbet">Einsatz (Doom Credits, max. 2.000)</label>
    <input id="rbet" type="number" min="1" step="1" value="1" inputmode="numeric">
    <button type="button" class="btn" id="spin">DREHEN</button>
    <p id="rmsg" role="status">Wähle ein Feld und dreh das Rad.</p>
@@ -870,7 +870,8 @@ btn.onclick=()=>{
   if(busy)return;
   const stake=Math.floor(+input.value)||0;
   if(balance<1){out.textContent="Du hast keine Doom Credits. Tausch erst Chips am Dooms Table um.";return;}
-  if(stake<1||stake>Math.min(balance,MAXBET)){out.textContent="Setz zwischen 1 und "+fmt(Math.min(balance,MAXBET))+" Credits.";return;}
+  const top=Math.min(balance,2000); // Tischlimit gegen ständiges Verdoppeln
+  if(stake<1||stake>top){out.textContent="Setz zwischen 1 und "+fmt(top)+" Credits.";return;}
   busy=true;lock(true);
   balance-=stake;gBet(stake);showBalance();
   const i=Math.floor(Math.random()*37),n=order[i],chosen=pick;
