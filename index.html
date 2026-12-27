@@ -4454,12 +4454,11 @@ const IMG=[wache(false),mutant(),"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA
 // Name, Leben, Schaden, Block. Der Boss spielt nach denselben Regeln wie du.
 const B=[["Kleiner Dunkler Wächter",500,60,50],["Mutierter Wächter",1500,170,200],["Großes Elite-Skelett",10000,420,600],["Großer Dunkler Wächter",40000,1900,2500],[". . .",75000,2200,2500]];
 const KEY="doomBosse",TEAM=5,PRO_CHARGE=2;
-// Boss-KI: je höher das Level, desto klüger. Sie sieht nur, was du auch siehst (Charges, Schild),
+// Boss-KI: je höher das Level, desto klüger. Sie sieht nur deine Charges, nicht dein Schild,
 // nie deinen nächsten Zug, und würfelt immer mit.
 const SMART=[0,.25,.5,.8,1];
 const bossAct=(smart,me,you,rnd=Math.random)=>{
   if(!me.charges)return "charge";
-  if(you.shield&&rnd()<.7*smart)return "charge";                  // nicht in deinen Schild schlagen
   if(you.charges&&rnd()<.15+.2*smart)return "block";              // du könntest angreifen
   if(me.charges<2&&rnd()<.15)return "charge";                     // damit er nicht durchschaubar ist
   return "attack";
@@ -4485,6 +4484,7 @@ d.innerHTML='<button type="button" id="b-back">Zurück</button>'
 document.body.append(d);
 const $=id=>d.querySelector("#b-"+id);
 let cur=0,bhp=0,cards=[],act=0,charges=0,bc=0,pShield=false,bShield=false,shieldTimer=0,busy=false,swapping=false,run=false,timer=0,team=[];
+document.head.insertAdjacentHTML("beforeend",'<style>#boss #b-msg[data-zug]:not([data-zug=""])::before{content:attr(data-zug);display:block;font-size:1.4em;font-weight:bold;color:#ffd84a}</style>');
 const stop=()=>{run=false;clearTimeout(timer);clearTimeout(shieldTimer);$("img").className="";};
 const show=v=>{d.classList.toggle("full",v!=="menu");["menu","pick","fight"].forEach(n=>$(n).hidden=n!==v);d.scrollTop=0;};
 const menu=()=>{
@@ -4575,6 +4575,7 @@ const draw=()=>{
   $("bcharge").lastChild.textContent=bc;
   $("active").classList.toggle("shield",pShield);$("foe").classList.toggle("shield",bShield);
   const free=run&&!busy;
+  $("msg").dataset.zug=!run?"":busy?"⏳ Er ist am Zug":"👉 Ich bin am Zug";
   $("atk").disabled=$("blk").disabled=!free||swapping||charges<1;
   $("chg").disabled=!free||swapping;
   $("swp").disabled=!free||!cards.some((x,i)=>i!==act&&x.hp>0);
@@ -4598,7 +4599,7 @@ const enemy=(text,shield)=>{
   clearTimeout(shieldTimer);pShield=shield;busy=true;$("msg").textContent=text;draw();
   timer=setTimeout(()=>{
     busy=false;bShield=false; // sein Schild hält nur einen Zug von dir
-    const a=bossAct(SMART[cur],{charges:bc},{charges,shield:pShield});
+    const a=bossAct(SMART[cur],{charges:bc},{charges}); // der Boss erfährt nichts von deinem Schild
     let msg;
     if(a==="charge"){bc+=PRO_CHARGE;msg="Der Gegner lädt auf: +"+PRO_CHARGE+" Charges.";}
     else if(a==="block"){bc--;bShield=true;msg="🛡 Der Gegner hebt seinen Schild!";}
@@ -4615,7 +4616,7 @@ const enemy=(text,shield)=>{
     $("msg").textContent=msg;draw();
     // dein Schild bleibt noch kurz sichtbar, dann ist er verbraucht
     if(pShield)shieldTimer=setTimeout(()=>{pShield=false;draw();},800);
-  },900);
+  },1500);
 };
 const ready=()=>run&&!busy&&!swapping;
 const attack=()=>{
