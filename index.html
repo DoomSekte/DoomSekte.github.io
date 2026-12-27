@@ -4504,7 +4504,12 @@ const menu=()=>{
     if(i===jetzt){k.className="now";const m=document.createElement("img");m.src=IMG[i];m.alt="";k.append(m);}
   });
   // Zusatzboss: erscheint erst, wenn alle 5 besiegt sind
-  if(jetzt<0)knopf(63.2,11,"?","Zusatzboss: kommt noch").disabled=true;
+  if(jetzt<0){
+    const z=knopf(63.2,11,"?","Zusatzboss: Coming Soon");z.disabled=true;
+    const t=document.createElement("small");t.textContent="Coming Soon";
+    t.style.cssText="position:absolute;left:50%;top:100%;translate:-50% 8px;white-space:nowrap;font:13px TalkPixel,monospace;color:#fff";
+    z.append(t);
+  }
   d.querySelector("#b-scroll").scrollLeft=jetzt<0?0:P[Math.max(0,jetzt)][0]/100*W.clientWidth-W.parentNode.clientWidth/2;
 };
 // Kartenbild; ohne Karte in der Sammlung gibt es ein Sektenmitglied als Ersatz
@@ -4583,7 +4588,10 @@ const hurt=n=>{
   bhp-=n;const m=$("img");m.classList.add("hit");setTimeout(()=>m.classList.remove("hit"),150);
   if(bhp>0)return false;
   if(!won.includes(cur)){won.push(cur);window.doomBosse=[...won];}
-  finish("Sieg! "+B[cur][0]+" ist besiegt.");return true;
+  let lohn="";
+  if(cur===3&&!gstat.boss4){gstat.boss4=true;balance+=50000;showBalance();lohn=" +50.000 Credits!";}
+  if(cur===4&&!gstat.boss5){gstat.boss5=true;balance+=100000;showBalance();lohn=" +100.000 Credits!";}
+  finish("Sieg! "+B[cur][0]+" ist besiegt."+lohn);return true;
 };
 // Nach deiner Aktion ist der Gegner dran
 const enemy=(text,shield)=>{
