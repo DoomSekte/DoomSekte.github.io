@@ -485,7 +485,7 @@ let chips=0,rebirth=0,gen=0; // gen: verwirft Münzwürfe von vor dem Rebirth
 const REBIRTH_COSTS=[10000,30000],REBIRTHS=[["1,1x Karten-Glück","100 Karten auf einmal kaufen"],["4 Doom Chips = 1 Doom Credit","Pity schon bei 90 statt 100"]];
 const rate=()=>rebirth>=2?4:5; // Chips pro Credit
 const lvl={coin:1,helper:0,value:1,silver:0,silverMax:0,gold:0,goldMax:0,helperMax:0,speed:0,golden:0};
-const base={coin:10,helper:10},max={coin:10,helper:10,get value(){return $("table").classList.contains("licht")?5:3;}}; // Wert: am DLC Table bis 5
+const base={coin:10,helper:10},max={get coin(){return $("table").classList.contains("licht")?25:10;},get helper(){return $("table").classList.contains("licht")?25:[10,15,20][lvl.helperMax];},get value(){return $("table").classList.contains("licht")?5:3;}}; // Wert: am DLC Table bis 5
 const count=k=>k==="helper"?lvl[k]:lvl[k]-1;
 const price=k=>k==="value"?[250,1000,3000,8000][count(k)]:Math.ceil(base[k]*Math.pow(1.5,count(k)));
 
@@ -784,14 +784,14 @@ const exWrap=document.createElement("div");exWrap.id="exwrap";
 $("ex").before(exWrap);exWrap.append($("ex"),treeBtn);
 $("table").append(treeDlg);
 const skillState=s=>{
-  const full=s.steps?lvl[s.k]>=s.costs.length:lvl[s.k]>=s.max();
+  const full=s.k==="helperMax"&&$("table").classList.contains("licht")||(s.steps?lvl[s.k]>=s.costs.length:lvl[s.k]>=s.max());
   return {full,locked:!!s.need&&!s.need()&&!lvl[s.k],price:full?0:s.steps?s.costs[lvl[s.k]]:s.cost()};
 };
 function drawTree(){
   TREE.flat().forEach(s=>{
     const {full,locked,price}=skillState(s),[,info,btn]=s.el.children;
     info.textContent=s.steps
-      ?(s.d?s.d+" · ":"")+(full?s.steps.at(-1):s.steps[lvl[s.k]]+" → "+s.steps[lvl[s.k]+1])
+      ?(s.d?s.d+" · ":"")+(full?(s.k==="helperMax"?max.helper:s.steps.at(-1)):s.steps[lvl[s.k]]+" → "+s.steps[lvl[s.k]+1])
       :s.d+" · "+lvl[s.k]+" / "+s.max();
     btn.textContent=locked?"🔒 "+s.hint:full?"MAX":"Kaufen ("+fmt(price)+" Chips)";
     btn.disabled=locked||full||chips<price;
@@ -811,7 +811,7 @@ function buySkill(s){
   chips-=price;lvl[s.k]++;
   sfx("skill");
   if(s.k==="silver"||s.k==="gold")addCoin(s.k);
-  if(s.k==="helperMax")max.helper=[10,15,20][lvl.helperMax];
+  
   if(s.k==="golden")addHelper(true);
   draw();
 }
@@ -1055,7 +1055,7 @@ draw();
 function switchTable(){
   const next=other;other={chips,lvl:{...lvl}};
   resetTable();basic=!basic;
-  chips=next.chips;Object.assign(lvl,next.lvl);max.helper=[10,15,20][lvl.helperMax];
+  chips=next.chips;Object.assign(lvl,next.lvl);
   for(let i=1;i<lvl.coin;i++)addCoin();
   for(let i=0;i<lvl.silver;i++)addCoin("silver");
   for(let i=0;i<lvl.gold;i++)addCoin("gold");
@@ -1350,7 +1350,7 @@ window.doomTable={
     resetTable();basic=!!t.basic;if(t.other)other={chips:t.other.chips||0,lvl:{...t.other.lvl}};
     window.doomStoryDone=!!(t.dlc&&(t.story??t.lichtXP>0));
     dlc=!!t.dlc;Object.assign(shop,t.shop);chips=Math.min(dlc&&!basic?1e6:MAXCHIP,t.chips||0);Object.assign(lvl,t.lvl);rebirth=t.rebirth||0;dlc=!!t.dlc;lichtXP=t.lichtXP||0;stats={hp:0,block:0,dmg:0,...t.stats};xpUp=Math.min(XP_MAX,t.xpUp||0);dlcText();
-    max.helper=[10,15,20][lvl.helperMax];
+    
     for(let i=1;i<lvl.coin;i++)addCoin();
     for(let i=0;i<lvl.silver;i++)addCoin("silver");
     for(let i=0;i<lvl.gold;i++)addCoin("gold");
@@ -4354,10 +4354,10 @@ body:has(#table.skin-abg:not([hidden])) footer{background:#062c42!important;colo
 @keyframes beben{0%{translate:-2px -14px}50%{translate:2px -18px}100%{translate:-1px -16px}}
 @keyframes dunkel{40%{filter:drop-shadow(0 0 7px #9d4edd)}75%{filter:brightness(.55) sepia(1) saturate(6) hue-rotate(220deg) drop-shadow(0 0 10px #9d4edd)}100%{filter:brightness(.15) drop-shadow(0 0 14px #9d4edd)}}
 #dshop>.btn{width:100%;margin-top:18px}
-.bomb{position:absolute;left:50%;top:50%;width:9%;min-width:44px;z-index:7;transform:translate(-50%,-50%);pointer-events:none;animation:bombin 1.1s cubic-bezier(.5,0,.9,.6)}
-.bomb svg{display:block;width:100%}
-.bomb .funke{animation:funke .12s steps(1) infinite}
-.bomb.knall{width:30%;animation:knall .6s ease-out forwards}
+span.bomb{position:absolute;left:50%;top:50%;width:9%;min-width:44px;z-index:7;transform:translate(-50%,-50%);pointer-events:none;animation:bombin 1.1s cubic-bezier(.5,0,.9,.6)}
+span.bomb svg{display:block;width:100%}
+span.bomb .funke{animation:funke .12s steps(1) infinite}
+span.bomb.knall{width:30%;animation:knall .6s ease-out forwards}
 @keyframes bombin{from{top:-60%;rotate:-200deg}}
 @keyframes funke{50%{opacity:.3}}
 @keyframes knall{from{scale:.3}60%{opacity:1}to{scale:1.2;opacity:0}}
