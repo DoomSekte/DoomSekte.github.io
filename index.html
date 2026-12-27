@@ -1718,7 +1718,7 @@ async function worldCount(o,name){
   d.style.cssText="position:absolute;top:16px;left:60px;right:60px;text-align:center;color:#ffd23f;font-weight:800;pointer-events:none";
   d.textContent="Weltweit: …";o.append(d);
   try{
-    const r=await fetch("https://uwhkeadeiquevlsrrvur.supabase.co/rest/v1/rpc/card_counts",{method:"POST",headers:{apikey:"sb_publishable_-hvEvz2u9o8ehiRvIPJa5g_9IYU8Yzw","Content-Type":"application/json"},body:"{}"});
+    const r=await fetch("https://anyfuvvarucwpugoetri.supabase.co/rest/v1/rpc/card_counts",{method:"POST",headers:{apikey:"sb_publishable_Aw1tegdf-kdnBF3Yszc-dQ_ef4xOySZ","Content-Type":"application/json"},body:"{}"});
     if(!r.ok)throw 0;
     const hit=(await r.json()).find(c=>c.name===name);
     d.textContent="Weltweit: "+(hit?Number(hit.total):0).toLocaleString("de-DE")+" Stück";
@@ -2724,8 +2724,8 @@ button,input,select,.coin{touch-action:manipulation;-webkit-tap-highlight-color:
 // Discord-Anmeldung und Speichern des Spielstands über Supabase
 (()=>{
 // Beide Werte sind öffentlich. Den Secret Key NIE hier eintragen.
-const URL_="https://uwhkeadeiquevlsrrvur.supabase.co";
-const KEY="sb_publishable_-hvEvz2u9o8ehiRvIPJa5g_9IYU8Yzw";
+const URL_="https://anyfuvvarucwpugoetri.supabase.co";
+const KEY="sb_publishable_Aw1tegdf-kdnBF3Yszc-dQ_ef4xOySZ";
 const START=250; // Startguthaben für neue Konten
 
 const btn=[...document.querySelectorAll("header .btn")].find(b=>b.textContent.trim()==="CONNECT DISCORD");
