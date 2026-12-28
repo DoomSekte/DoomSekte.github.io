@@ -1344,6 +1344,12 @@ window.doomTable={
   get:()=>({chips,lvl:{...lvl},rebirth,dlc,lichtXP,xpUp,stats:{...stats},shop:{...shop},basic,other:{chips:other.chips,lvl:{...other.lvl}},story:basic||!!window.doomStoryDone||$("table").classList.contains("licht")}),
   dlc:()=>dlc,
   rebirth:()=>rebirth,
+  // Geschenk vom Admin: immer Doom Chips, am DLC Table liegen die im anderen Spielstand
+  giveChips:n=>{
+    const add=v=>Math.max(0,Math.min(MAXCHIP,v+n));
+    if(dlc&&!basic)other.chips=add(other.chips);else chips=add(chips);
+    draw();
+  },
   set:t=>{
     // Start immer am Dooms Table: Stand vom DLC Table mit dem Basic-Stand tauschen
     if(t.dlc&&!t.basic&&(t.story??t.lichtXP>0)){const o=t.other||other;t={...t,story:true,basic:true,chips:o.chips||0,lvl:{...o.lvl},other:{chips:t.chips||0,lvl:{...t.lvl}}};}
@@ -1521,15 +1527,13 @@ const rareEpic=(fx,pk,light,release)=>{
     }
   },calm?250:700);
 };
-const openPacks=(n,fake)=>{ // fake: Scherz vom Admin, ändert nichts am Spielstand
+const openPacks=n=>{
   if(document.getElementById("packfx"))return;
   const cost=n*100;
-  if(!fake){
   if(balance<cost){$("smsg").textContent="Du brauchst "+cost+" Credits.";return;}
   balance-=cost;showBalance();
-  }
   const rank=["Basic","Rare","Mythic","Doom","Exklusiv","Duo"],col={Exklusiv:"#ff5c8a",Duo:"#3ee68a",Basic:"#b8b8b8",Rare:"#2f8bff",Mythic:"#ff2f3f",Doom:"#ffd23f"};
-  const got=fake?[...fake.cards]:Array.from({length:n},()=>{
+  const got=Array.from({length:n},()=>{
     if(pulls>=pityMax()){ // Pity voll: Mythic 89 %, True Gold 10 %, Duo 1 %
       pulls=0;const z=Math.random()*100,t=z<.5?"Exklusiv":z<1.5?"Duo":z<11.5?"Doom":"Mythic";
       const pool=art.filter(a=>a[1]===t);return pool[Math.floor(Math.random()*pool.length)];}
@@ -1541,19 +1545,26 @@ const openPacks=(n,fake)=>{ // fake: Scherz vom Admin, ändert nichts am Spielst
     return k;});
   // vom Admin festgelegte Karte füllt so viele Karten, wie noch übrig sind
   const fest=art.find(a=>a[0]===window.doomNext?.card);
-  if(fest&&!fake){const k=Math.min(got.length,window.doomNext.n);got.fill(fest,0,k);window.doomNextUsed(k);}
-  if(!fake)pity();
-  const neu=[...new Set(got.filter(a=>!owned.get(a[0])))];
-  if(!fake&&!firstCard&&!owned.size)firstCard=got[0][0];
-  if(!fake){got.forEach(a=>owned.set(a[0],(owned.get(a[0])||0)+1));collection();}
-  const best=got.reduce((x,y)=>rank.indexOf(y[1])>rank.indexOf(x[1])?y:x);
+  if(fest){const k=Math.min(got.length,window.doomNext.n);got.fill(fest,0,k);window.doomNextUsed(k);}
+  pity();
+  // Fake vom Admin: gezeigt werden andere Karten, bekommen und bezahlt wird das echte Pack
+  const fake=window.doomFake;
+  const show=[...got];
+  if(fake){
+    fake.cards.map(x=>art.find(a=>a[0]===x)).filter(Boolean).slice(0,n).forEach((a,i)=>show[i]=a);
+    window.doomFakeUsed();
+  }
+  const neu=[...new Set(show.filter(a=>!owned.get(a[0])))];
+  if(!firstCard&&!owned.size)firstCard=got[0][0];
+  got.forEach(a=>owned.set(a[0],(owned.get(a[0])||0)+1));collection();
+  const best=show.reduce((x,y)=>rank.indexOf(y[1])>rank.indexOf(x[1])?y:x);
   const anim=fake&&rank.includes(fake.anim)?fake.anim:best[1]; // welche Animation läuft
   const fx=document.createElement("div");fx.id="packfx";
   fx.innerHTML='<div class="pk"><div class="flap"><i class="rest"></i><i class="torn"></i></div><div class="body"></div></div><p>Halte gedrückt und zieh oben von links nach rechts'+(n>1?" ("+n+" Karten)":"")+'</p>';
   document.body.append(fx);
   fx.style.setProperty("--img",'url("'+document.querySelector("#shop img").src+'")');
   const pk=fx.querySelector(".pk"),flap=fx.querySelector(".flap");
-  const done_=()=>{const g=fx.querySelector(".multi");fx.remove();if(g)stack(g,got);else $("pull").replaceChildren(...got.map(a=>card(a,"")));$("smsg").textContent=n>1?n+" Karten gezogen!":got[0][0]+" gezogen!";};
+  const done_=()=>{const g=fx.querySelector(".multi");fx.remove();if(g)stack(g,show);else $("pull").replaceChildren(...show.map(a=>card(a,"")));$("smsg").textContent=n>1?n+" Karten gezogen!":show[0][0]+" gezogen!";};
   const button=()=>{const ok=document.createElement("button");ok.type="button";ok.className="btn";ok.textContent="Einsammeln";ok.onclick=done_;fx.append(ok);};
   let start=null,done=false;
   const torn=()=>(parseFloat(flap.style.getPropertyValue("--t"))||0)/100;
@@ -1578,7 +1589,7 @@ const openPacks=(n,fake)=>{ // fake: Scherz vom Admin, ändert nichts am Spielst
         if(n===1){pk.classList.add("gone");button();if(neu.length)stickOut(fx,pk.querySelector(".out"));return;}
         const g=document.createElement("div");g.className="multi";
         const fresh=new Set(neu);
-        got.forEach((a,i)=>{const d=card(a,a[1]==="Doom"?"True Gold":a[1]);if(fresh.delete(a))d.append(sticker());d.style.setProperty("--c",col[a[1]]);d.style.animationDelay=i*Math.min(.12,4/n)+"s";g.append(d);});
+        show.forEach((a,i)=>{const d=card(a,a[1]==="Doom"?"True Gold":a[1]);if(fresh.delete(a))d.append(sticker());d.style.setProperty("--c",col[a[1]]);d.style.animationDelay=i*Math.min(.12,4/n)+"s";g.append(d);});
         fx.replaceChildren(g);button();
       },anim==="Exklusiv"?4500:anim==="Doom"||anim==="Duo"?3200:anim==="Mythic"?2300:anim==="Rare"?1600:1350);
     };
@@ -1608,10 +1619,6 @@ const openPacks=(n,fake)=>{ // fake: Scherz vom Admin, ändert nichts am Spielst
   };
 };
 $("buy").onclick=()=>openPacks(1);
-window.doomFake=(anim,names)=>{
-  const cards=names.map(x=>art.find(a=>a[0]===x)).filter(Boolean);
-  if(cards.length)openPacks(cards.length,{anim,cards});
-};
 [3,5,10,50].forEach(n=>{
   const k=document.createElement("button");k.type="button";k.className="btn";
   k.innerHTML=n+" Karten · "+n*100+" Credits";k.onclick=()=>openPacks(n);
@@ -2752,6 +2759,7 @@ const snapshot=()=>({balance,table:{...window.doomTable.get(),bosse:bosse(),boss
 const row=data=>({user_id:session.user.id,data,updated_at:new Date().toISOString()});
 
 // Fehlersuche: Meldung oben auf der Seite, bleibt stehen bis zum Antippen
+let alt=0;
 function saveWarn(text){
   console.error(text);
   let b=document.getElementById("savewarn");
@@ -2767,7 +2775,10 @@ async function save(){
   try{
     const {error}=await db.from("saves").upsert(row(data));
     ok=!error;
-    if(error)saveWarn("Speichern abgelehnt: "+error.message);
+    // "veraltet" ist kurz nach Admin-Geschenk oder Handel normal: sync() holt gleich den neuen Stand.
+    // Erst melden, wenn es hängen bleibt.
+    alt=error&&error.message==="veraltet"?alt+1:0;
+    if(error&&(!alt||alt>=4))saveWarn(alt?"Dein Stand ist veraltet. Bitte lade die Seite neu.":"Speichern abgelehnt: "+error.message);
     else{ // Gegenprobe: steht wirklich das in der Datenbank, was geschickt wurde?
       const {data:f,error:e2}=await db.from("saves").select("data").eq("user_id",session.user.id).maybeSingle();
       if(e2||!f)saveWarn("Gegenprobe fehlgeschlagen: "+(e2?e2.message:"kein Spielstand gefunden"));
@@ -2778,7 +2789,7 @@ async function save(){
       }
     }
   }catch(e){saveWarn("Speichern fehlgeschlagen: "+e.message);}
-  if(ok)saved=text; // sonst beim nächsten Mal erneut versuchen
+  if(ok){saved=text;document.getElementById("savewarn")?.remove();} // sonst beim nächsten Mal erneut versuchen
   busy=false;
   return ok;
 }
@@ -2897,14 +2908,32 @@ function startNext(){
 }
 // ---------- Admin: Seite bei allen neu laden ----------
 function startFake(){
-  let working=false;
-  setInterval(async()=>{
-    // erst abholen, wenn der Spieler nichts offen hat
-    if(working||document.hidden||document.getElementById("packfx")||document.querySelector("dialog[open]")||(window.doomActive||[]).some(f=>f()))return;
+  let used=false,working=false;
+  const check=async()=>{
+    if(working)return;
     working=true;
     try{
+      // erst den gezeigten Fake löschen, sonst käme er nochmal
+      if(used){const {error}=await db.rpc("fake_used");if(error)return;used=false;}
       const {data,error}=await db.rpc("my_fake");
-      if(!error&&data)window.doomFake(data.anim,data.cards);
+      if(!error&&!used)window.doomFake=data||null;
+    }finally{working=false;}
+  };
+  window.doomFakeUsed=()=>{used=true;window.doomFake=null;check();};
+  check();setInterval(check,3000);
+}
+function startChips(){
+  let working=false;
+  setInterval(async()=>{
+    if(working||!ready)return;
+    working=true;
+    try{
+      const {data,error}=await db.rpc("take_chips"); // abholen und löschen in einem Schritt
+      if(!error&&data){
+        window.doomTable.giveChips(Number(data));
+        await save();
+        alert(data>0?"Der Admin hat dir "+data+" Doom Chips gegeben!":"Der Admin hat dir "+(-data)+" Doom Chips abgezogen.");
+      }
     }finally{working=false;}
   },4000);
 }
@@ -2991,6 +3020,15 @@ async function startAdmin(){
       if(!fCards.length)return alert("Füge zuerst eine Karte hinzu.");
       run("admin_fake",{p_user:who.value,p_anim:fAnim.value,p_cards:fCards},"Fake geschickt!");
     })];
+  const dChips=make("input");
+  dChips.type="number";dChips.placeholder="Doom Chips (minus zieht ab)";dChips.style.cssText=who.style.cssText;
+  const chipGift=[make("h3","🪙 Doom Chips (Spieler oben wählen)"),dChips,
+    make("button","Doom Chips geben",async()=>{
+      const c=Math.trunc(+dChips.value);
+      if(!who.value)return alert("Kein Spieler ausgewählt.");
+      if(!c)return alert("Gib eine Zahl ein.");
+      if(await run("admin_chips",{p_user:who.value,p_chips:c},"Doom Chips geschickt!"))dChips.value="";
+    })];
   dlg.style.maxHeight="92vh";dlg.style.overflow="auto";
   dlg.append(make("h2","👑 Admin"),flags,make("h3","Spieler"),who,triple("Diesen Spieler zurücksetzen (3×)",()=>who.value&&resetOne(who.value)),note,
     make("button","✉️ Nur Nachricht senden",()=>{if(!note.value.trim())return alert("Schreib zuerst eine Nachricht.");gift(0,"",1);}),
@@ -3007,7 +3045,7 @@ async function startAdmin(){
       if(n<1||n>1000)return alert("Bitte 1 bis 1000 eingeben.");
       run("admin_set_streak",{p_user:who.value,p_card:card.value,p_n:n},"Die nächsten "+n+" Karten sind "+card.value+".");}),
     make("button","Festlegung aufheben",()=>who.value&&run("admin_set_streak",{p_user:who.value,p_card:"",p_n:0},"Festlegung aufgehoben.")),
-    ...fake,make("h3","Für alle"),make("button","🍀 2x Glück für 1h",()=>run("admin_luck",{p_minutes:60},"2x Glück läuft für 1 Stunde.")),
+    ...chipGift,...fake,make("h3","Für alle"),make("button","🍀 2x Glück für 1h",()=>run("admin_luck",{p_minutes:60},"2x Glück läuft für 1 Stunde.")),
     make("button","Glück beenden",()=>run("admin_luck",{p_minutes:0},"2x Glück beendet.")),
     make("br"),reset,make("button","Schließen",()=>dlg.close()));
   const open=make("button","👑 ADMIN",async()=>{
@@ -3219,6 +3257,7 @@ db.auth.onAuthStateChange((_,s)=>{if(s&&session)session=s;}); // erneuerte Anmel
   startMail();
   startNext();
   startFake();
+  startChips();
   setInterval(save,3000);
   addEventListener("pagehide",saveNow);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)saveNow();});
