@@ -1321,7 +1321,7 @@ window.doomShop=box=>{
       else{
         if(chips<cost||(id!=="duo"&&(id==="luck"?shop.luck>Date.now():shop[id])))return;
         chips-=cost;sfx("buy");
-        if(id==="duo"){owned.set(sel.value,(owned.get(sel.value)||0)+1);collection();}
+        if(id==="duo"){owned.set(sel.value,(owned.get(sel.value)||0)+1);gstat.duo=(gstat.duo||0)+1;collection();}
         else shop[id]=id==="luck"?Date.now()+15*60000:1;
         if(skin){shop[id+"On"]=1;shop[GEGEN[id]+"On"]=0;}
         if(id==="freeRb"){rebirth++;window.doomPerks?.();}
@@ -1521,13 +1521,15 @@ const rareEpic=(fx,pk,light,release)=>{
     }
   },calm?250:700);
 };
-const openPacks=n=>{
+const openPacks=(n,fake)=>{ // fake: Scherz vom Admin, ändert nichts am Spielstand
   if(document.getElementById("packfx"))return;
   const cost=n*100;
+  if(!fake){
   if(balance<cost){$("smsg").textContent="Du brauchst "+cost+" Credits.";return;}
   balance-=cost;showBalance();
+  }
   const rank=["Basic","Rare","Mythic","Doom","Exklusiv","Duo"],col={Exklusiv:"#ff5c8a",Duo:"#3ee68a",Basic:"#b8b8b8",Rare:"#2f8bff",Mythic:"#ff2f3f",Doom:"#ffd23f"};
-  const got=Array.from({length:n},()=>{
+  const got=fake?[...fake.cards]:Array.from({length:n},()=>{
     if(pulls>=pityMax()){ // Pity voll: Mythic 89 %, True Gold 10 %, Duo 1 %
       pulls=0;const z=Math.random()*100,t=z<.5?"Exklusiv":z<1.5?"Duo":z<11.5?"Doom":"Mythic";
       const pool=art.filter(a=>a[1]===t);return pool[Math.floor(Math.random()*pool.length)];}
@@ -1539,12 +1541,13 @@ const openPacks=n=>{
     return k;});
   // vom Admin festgelegte Karte füllt so viele Karten, wie noch übrig sind
   const fest=art.find(a=>a[0]===window.doomNext?.card);
-  if(fest){const k=Math.min(got.length,window.doomNext.n);got.fill(fest,0,k);window.doomNextUsed(k);}
-  pity();
+  if(fest&&!fake){const k=Math.min(got.length,window.doomNext.n);got.fill(fest,0,k);window.doomNextUsed(k);}
+  if(!fake)pity();
   const neu=[...new Set(got.filter(a=>!owned.get(a[0])))];
-  if(!firstCard&&!owned.size)firstCard=got[0][0];
-  got.forEach(a=>owned.set(a[0],(owned.get(a[0])||0)+1));collection();
+  if(!fake&&!firstCard&&!owned.size)firstCard=got[0][0];
+  if(!fake){got.forEach(a=>owned.set(a[0],(owned.get(a[0])||0)+1));collection();}
   const best=got.reduce((x,y)=>rank.indexOf(y[1])>rank.indexOf(x[1])?y:x);
+  const anim=fake&&rank.includes(fake.anim)?fake.anim:best[1]; // welche Animation läuft
   const fx=document.createElement("div");fx.id="packfx";
   fx.innerHTML='<div class="pk"><div class="flap"><i class="rest"></i><i class="torn"></i></div><div class="body"></div></div><p>Halte gedrückt und zieh oben von links nach rechts'+(n>1?" ("+n+" Karten)":"")+'</p>';
   document.body.append(fx);
@@ -1566,10 +1569,10 @@ const openPacks=n=>{
     if(t<1)return;
     done=true;pk.classList.add("open");
     fx.querySelector("p").textContent="";
-    const light=()=>{fx.style.setProperty("--glow",col[best[1]]);fx.classList.add("lit");};
+    const light=()=>{fx.style.setProperty("--glow",col[anim]);fx.classList.add("lit");};
     const release=()=>{
       const c=document.createElement("img");c.src=best[3];c.alt=best[0];c.className="out";pk.append(c);
-      if(best[1]==="Doom"||best[1]==="Duo")c.style.transitionDuration="2.8s";
+      if(anim==="Doom"||anim==="Duo")c.style.transitionDuration="2.8s";
       setTimeout(()=>c.classList.add("up"),50);
       setTimeout(()=>{
         if(n===1){pk.classList.add("gone");button();if(neu.length)stickOut(fx,pk.querySelector(".out"));return;}
@@ -1577,7 +1580,7 @@ const openPacks=n=>{
         const fresh=new Set(neu);
         got.forEach((a,i)=>{const d=card(a,a[1]==="Doom"?"True Gold":a[1]);if(fresh.delete(a))d.append(sticker());d.style.setProperty("--c",col[a[1]]);d.style.animationDelay=i*Math.min(.12,4/n)+"s";g.append(d);});
         fx.replaceChildren(g);button();
-      },best[1]==="Exklusiv"?4500:best[1]==="Doom"||best[1]==="Duo"?3200:best[1]==="Mythic"?2300:best[1]==="Rare"?1600:1350);
+      },anim==="Exklusiv"?4500:anim==="Doom"||anim==="Duo"?3200:anim==="Mythic"?2300:anim==="Rare"?1600:1350);
     };
     const coins=()=>{
       const r=pk.getBoundingClientRect();
@@ -1591,20 +1594,24 @@ const openPacks=n=>{
         fx.append(m);
       }
     };
-    if(best[1]==="Exklusiv"){
+    if(anim==="Exklusiv"){
       exEpic(fx,pk,light,release);
-    }else if(best[1]==="Mythic"){
+    }else if(anim==="Mythic"){
       mythicEpic(fx,pk,light,release);
-    }else if(best[1]==="Duo"){
+    }else if(anim==="Duo"){
       duoEpic(fx,pk,light,release);
-    }else if(best[1]==="Doom"){
+    }else if(anim==="Doom"){
       goldEpic(fx,pk,light,release,coins);
-    }else if(best[1]==="Rare"){
+    }else if(anim==="Rare"){
       rareEpic(fx,pk,light,release);
     }else{light();setTimeout(release,250);}
   };
 };
 $("buy").onclick=()=>openPacks(1);
+window.doomFake=(anim,names)=>{
+  const cards=names.map(x=>art.find(a=>a[0]===x)).filter(Boolean);
+  if(cards.length)openPacks(cards.length,{anim,cards});
+};
 [3,5,10,50].forEach(n=>{
   const k=document.createElement("button");k.type="button";k.className="btn";
   k.innerHTML=n+" Karten · "+n*100+" Credits";k.onclick=()=>openPacks(n);
@@ -2744,13 +2751,33 @@ const BOSS_V=2; // erhöhen, wenn die Bosse ab Level 3 neu gespielt werden solle
 const snapshot=()=>({balance,table:{...window.doomTable.get(),bosse:bosse(),bossV:BOSS_V},owned:[...owned],pulls,rev,gstat,firstCard});
 const row=data=>({user_id:session.user.id,data,updated_at:new Date().toISOString()});
 
+// Fehlersuche: Meldung oben auf der Seite, bleibt stehen bis zum Antippen
+function saveWarn(text){
+  console.error(text);
+  let b=document.getElementById("savewarn");
+  if(!b){b=document.createElement("div");b.id="savewarn";b.style.cssText="position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;background:#d5001c;color:#fff;padding:12px;border-radius:10px;font-weight:700";b.onclick=()=>b.remove();document.body.append(b);}
+  b.textContent=text;
+}
 async function save(){
   if(!ready||busy)return true;
   const data=snapshot(),text=JSON.stringify(data);
   if(text===saved)return true;
   busy=true;
   let ok=false;
-  try{ok=!(await db.from("saves").upsert(row(data))).error;}catch(e){}
+  try{
+    const {error}=await db.from("saves").upsert(row(data));
+    ok=!error;
+    if(error)saveWarn("Speichern abgelehnt: "+error.message);
+    else{ // Gegenprobe: steht wirklich das in der Datenbank, was geschickt wurde?
+      const {data:f,error:e2}=await db.from("saves").select("data").eq("user_id",session.user.id).maybeSingle();
+      if(e2||!f)saveWarn("Gegenprobe fehlgeschlagen: "+(e2?e2.message:"kein Spielstand gefunden"));
+      else{
+        const sum=o=>(o||[]).reduce((a,[,n])=>a+n,0);
+        if(f.data.balance!==data.balance||sum(f.data.owned)!==sum(data.owned))
+          saveWarn("Server hat etwas anderes gespeichert. Credits gesendet "+data.balance+", dort "+f.data.balance+" · Karten gesendet "+sum(data.owned)+", dort "+sum(f.data.owned));
+      }
+    }
+  }catch(e){saveWarn("Speichern fehlgeschlagen: "+e.message);}
   if(ok)saved=text; // sonst beim nächsten Mal erneut versuchen
   busy=false;
   return ok;
@@ -2869,6 +2896,18 @@ function startNext(){
   check();setInterval(check,3000);
 }
 // ---------- Admin: Seite bei allen neu laden ----------
+function startFake(){
+  let working=false;
+  setInterval(async()=>{
+    // erst abholen, wenn der Spieler nichts offen hat
+    if(working||document.hidden||document.getElementById("packfx")||document.querySelector("dialog[open]")||(window.doomActive||[]).some(f=>f()))return;
+    working=true;
+    try{
+      const {data,error}=await db.rpc("my_fake");
+      if(!error&&data)window.doomFake(data.anim,data.cards);
+    }finally{working=false;}
+  },4000);
+}
 function startReload(){
   let first=null,want=false,working=false;
   setInterval(async()=>{
@@ -2938,6 +2977,20 @@ async function startAdmin(){
       flags.append(d);
     });
   }
+  const fAnim=make("select"),fCard=make("select"),fList=make("p","Noch keine Karten gewählt.");
+  [["","Passend zur besten Karte"],["Basic","Basic"],["Rare","Rare"],["Mythic","Mythic"],["Doom","True Gold"],["Duo","Duo"],["Exklusiv","Exklusiv"]].forEach(([v,t])=>fAnim.append(new Option(t,v)));
+  art.forEach(a=>fCard.append(new Option(a[0],a[0])));
+  [fAnim,fCard].forEach(e=>e.style.cssText=who.style.cssText);
+  let fCards=[];
+  const fShow=()=>fList.textContent=fCards.length?fCards.length+" Karten: "+fCards.join(", "):"Noch keine Karten gewählt.";
+  const fake=[make("h3","🎭 Fake-Animation (Spieler oben wählen)"),fAnim,fCard,
+    make("button","➕ Karte dazu",()=>{if(fCards.length<50){fCards.push(fCard.value);fShow();}}),
+    make("button","Liste leeren",()=>{fCards=[];fShow();}),fList,
+    make("button","🎭 Fake schicken",()=>{
+      if(!who.value)return alert("Kein Spieler ausgewählt.");
+      if(!fCards.length)return alert("Füge zuerst eine Karte hinzu.");
+      run("admin_fake",{p_user:who.value,p_anim:fAnim.value,p_cards:fCards},"Fake geschickt!");
+    })];
   dlg.style.maxHeight="92vh";dlg.style.overflow="auto";
   dlg.append(make("h2","👑 Admin"),flags,make("h3","Spieler"),who,triple("Diesen Spieler zurücksetzen (3×)",()=>who.value&&resetOne(who.value)),note,
     make("button","✉️ Nur Nachricht senden",()=>{if(!note.value.trim())return alert("Schreib zuerst eine Nachricht.");gift(0,"",1);}),
@@ -2954,7 +3007,7 @@ async function startAdmin(){
       if(n<1||n>1000)return alert("Bitte 1 bis 1000 eingeben.");
       run("admin_set_streak",{p_user:who.value,p_card:card.value,p_n:n},"Die nächsten "+n+" Karten sind "+card.value+".");}),
     make("button","Festlegung aufheben",()=>who.value&&run("admin_set_streak",{p_user:who.value,p_card:"",p_n:0},"Festlegung aufgehoben.")),
-    make("h3","Für alle"),make("button","🍀 2x Glück für 1h",()=>run("admin_luck",{p_minutes:60},"2x Glück läuft für 1 Stunde.")),
+    ...fake,make("h3","Für alle"),make("button","🍀 2x Glück für 1h",()=>run("admin_luck",{p_minutes:60},"2x Glück läuft für 1 Stunde.")),
     make("button","Glück beenden",()=>run("admin_luck",{p_minutes:0},"2x Glück beendet.")),
     make("br"),reset,make("button","Schließen",()=>dlg.close()));
   const open=make("button","👑 ADMIN",async()=>{
@@ -3165,6 +3218,7 @@ db.auth.onAuthStateChange((_,s)=>{if(s&&session)session=s;}); // erneuerte Anmel
   startReload();startAdmin();
   startMail();
   startNext();
+  startFake();
   setInterval(save,3000);
   addEventListener("pagehide",saveNow);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)saveNow();});
