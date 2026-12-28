@@ -1050,6 +1050,126 @@ setup(first,50,50);
 showBalance();
 draw();
 
+// ---- Der andere Table grindet weiter, mit Vorschau unten links (erst mit DLC) ----
+(()=>{
+  const box=document.createElement("div");box.id="otherview";
+  box.innerHTML='<b></b><div class="ov-view"><div class="ov-stage"><canvas width="320" height="184"></canvas></div></div><small></small>';
+  const css=document.createElement("style");
+  css.textContent="#otherview{order:10;width:100%;pointer-events:none;text-align:center;font-size:.9rem;font-weight:800;text-shadow:none;color:#3ee68a}"
+    +"#otherview[hidden]{display:none}#otherview.licht{color:#8a6510}"
+    // mit Vorschau stehen die runden Knöpfe waagerecht, darunter ist Platz für den Mini-Tisch
+    +"#table.vorschau #exwrap{flex:1 1 300px;max-width:360px;flex-direction:row;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:16px}"
+    +"#table.vorschau #treebtn,#table.vorschau #rbbtn,#table.vorschau #dlcbtn,#table.vorschau #dshopbtn,#table.vorschau #storybtn,#table.vorschau #statsbtn{width:92px!important;height:92px!important;font-size:.9rem!important;padding:6px}"
+    // Vorschau vom Aussehen des echten Tisches trennen (sonst bekäme der Basic Table die DLC-Münzen)
+    +"#table #otherview:not(.licht) .coin .side{background:none;filter:none}#table #otherview:not(.licht) .coin .side svg{display:block}"
+    +"#table #otherview canvas{filter:none!important}"
+    +"#table #otherview:not(.licht) :is(b,small,.plus){color:#3ee68a!important}#table #otherview.licht :is(b,small,.plus){color:#8a6510!important;text-shadow:none}"
+    +"#otherview b,#otherview small{display:inline-block;color:inherit;opacity:1;background:#0e2016;border:2px solid #000;border-radius:10px;padding:3px 12px}#otherview.licht b,#otherview.licht small{background:#fff8e1;border-color:#c9a54e}"
+    +"#otherview .ov-view{position:relative;aspect-ratio:320/184;margin:4px 0}"
+    +"#otherview .ov-stage{position:absolute;left:0;top:0;width:640px;height:368px;transform-origin:0 0}"
+    +"#otherview canvas{display:block;width:640px;height:368px;image-rendering:pixelated}#otherview .coin{cursor:default}";
+  document.head.append(css);$("exwrap").append(box);
+  box.hidden=true;
+  // Münz-Designs vom echten Tisch auch für die Vorschau übernehmen
+  const kopie=[];
+  for(const sheet of document.styleSheets){
+    let rules;try{rules=sheet.cssRules;}catch(e){continue;}
+    for(const r of rules)if(/#table\.(licht \.coin|skin-a?muenze #arena)/.test(r.selectorText||""))
+      kopie.push(r.cssText.replaceAll("#table.licht .coin","#table #otherview.licht .coin").replace(/#table\.(skin-a?muenze) #arena/g,"#table #otherview.$1"));
+  }
+  const extra=document.createElement("style");document.head.append(extra);
+  addEventListener("load",()=>{ // die Designs stehen weiter unten in der Seite
+    const more=[];
+    for(const sheet of document.styleSheets){
+      if(sheet.ownerNode===extra)continue;
+      let rules;try{rules=sheet.cssRules;}catch(e){continue;}
+      for(const r of rules)if(/#table\.(licht \.coin|skin-a?muenze #arena)/.test(r.selectorText||""))
+        more.push(r.cssText.replaceAll("#table.licht .coin","#table #otherview.licht .coin").replace(/#table\.(skin-a?muenze) #arena/g,"#table #otherview.$1"));
+    }
+    extra.textContent=more.join("\n");
+  });
+  const view=box.querySelector(".ov-view"),stage=box.querySelector(".ov-stage"),g=box.querySelector("canvas").getContext("2d");
+  let last=Date.now(),chipRest=0,xpRest=0,built="";
+  // Durchschnitt pro Sekunde: Helfer flippen, jede zweite Münze gewinnt
+  const flips=l=>{
+    const coins=l.coin+l.silver+l.gold,pace=[3,2.5,2][l.speed];
+    return Math.min(l.helper/pace+(l.golden?1:0),coins/1.25);
+  };
+  const perSec=l=>flips(l)*.5*l.value*(l.coin+2*l.silver+5*l.gold)/(l.coin+l.silver+l.gold);
+  const zufall=(a,b)=>a+Math.random()*(b-a);
+  const build=(l,licht,tisch,figur)=>{
+    stage.querySelectorAll(".coin,.helper,.plus").forEach(e=>e.remove());
+    window.doomTischBild?.(g,tisch);
+    for(const [kind,n,mult] of [["",l.coin,1],["silver",l.silver,2],["gold",l.gold,5]])for(let i=0;i<n;i++){
+      const c=tpl.cloneNode(true);c.removeAttribute("id");c.tabIndex=-1;if(kind)c.classList.add(kind);
+      c.state={x:zufall(15,85),y:zufall(22,78),turns:0,mult};c.style.left=c.state.x+"%";c.style.top=c.state.y+"%";
+      stage.append(c);
+    }
+    const helfer=golden=>{
+      const h=document.createElement("div");h.className="helper"+(golden?" golden":"");
+      h.innerHTML=figure(golden,golden&&!licht?false:figur);
+      h.style.left=zufall(15,85)+"%";h.style.top="83%";h.next=Date.now()+zufall(0,2500);stage.append(h);
+    };
+    for(let i=0;i<l.helper;i++)helfer(false);
+    if(l.golden)helfer(true);
+  };
+  // Helfer laufen wie am echten Tisch zur Münze und werfen sie hoch
+  const arbeiten=(l,licht)=>{
+    const now=Date.now(),coins=[...stage.querySelectorAll(".coin")];
+    stage.querySelectorAll(".helper").forEach(h=>{
+      if(now<h.next||!coins.length)return;
+      const golden=h.classList.contains("golden"),pace=golden?1000:[3000,2500,2000][l.speed],walk=pace*.4;
+      h.next=now+pace;
+      const coin=coins[Math.floor(Math.random()*coins.length)];
+      h.style.transitionDuration=walk/1000+"s";h.classList.add("walk");
+      h.style.left=coin.state.x+"%";h.style.top=coin.state.y+"%";
+      setTimeout(()=>{
+        if(!h.isConnected)return;
+        h.classList.remove("walk");h.classList.add("throw");
+        setTimeout(()=>h.classList.remove("throw"),pace*.23);
+        const win=Math.random()<.5;
+        coin.state.turns+=1800;
+        coin.querySelector(".in").style.transform="rotateY("+(coin.state.turns+(win?0:180))+"deg)";
+        coin.classList.add("toss");
+        setTimeout(()=>{
+          coin.classList.remove("toss");
+          if(!win||!coin.isConnected)return;
+          const p=document.createElement("span"),gain=l.value*coin.state.mult;
+          p.className="plus";p.textContent="+"+gain+(licht?" Light Coin":" Doom Chip")+(gain>1?"s":"");
+          p.style.left=coin.state.x+"%";p.style.top=coin.state.y+"%";stage.append(p);
+          setTimeout(()=>p.remove(),1200);
+        },1250);
+      },walk);
+    });
+  };
+  setInterval(()=>{
+    const now=Date.now(),sek=(now-last)/1000;last=now;
+    $("table").classList.toggle("vorschau",dlc);
+    if(!dlc){box.hidden=true;return;}
+    const licht=basic,l=other.lvl; // der andere Table ist der DLC Table, wenn man am Basic Table ist
+    chipRest+=perSec(l)*sek;
+    const chipPlus=Math.floor(chipRest);chipRest-=chipPlus;
+    other.chips=Math.max(other.chips,Math.min(licht?1e6:MAXCHIP,other.chips+chipPlus));
+    if(licht&&xpLevel().l<LV_MAX){ // Licht XP wie am DLC Table
+      xpRest+=flips(l)*(.5+xpUp)*sek;
+      const x=Math.floor(xpRest);xpRest-=x;lichtXP+=x;
+    }
+    box.hidden=$("table").hidden;
+    if(box.hidden||document.hidden)return;
+    // gekaufte Skins gelten nur für den Basic Table
+    const tisch=licht?"licht":shop.aquaTOn?"aqua":shop.tischOn?"licht":"";
+    const figur=licht?true:shop.aquaHOn?"aqua":!!shop.edelOn;
+    box.classList.toggle("licht",licht);
+    box.classList.toggle("skin-muenze",!licht&&!!shop.muenzeOn);box.classList.toggle("skin-amuenze",!licht&&!!shop.aquaMOn);
+    stage.style.transform="scale("+view.clientWidth/640+")";
+    const key=[licht,tisch,figur,l.coin,l.silver,l.gold,l.helper,l.golden].join();
+    if(key!==built){built=key;build(l,licht,tisch,figur);}
+    box.querySelector("b").textContent=licht?"DLC Table":"Basic Table";
+    box.querySelector("small").textContent=fmt(other.chips)+(licht?" Light Coins":" Doom Chips")+" · +"+perSec(l).toLocaleString("de-DE",{maximumFractionDigits:1})+"/s";
+    arbeiten(l,licht);
+  },500);
+})();
+
 // Spielstand des Tisches zum Speichern und Laden
 // Spielstand tauschen: jeder Tisch behält seinen eigenen
 function switchTable(){
@@ -4154,8 +4274,15 @@ window.doomLicht=on=>{
   if(on)lichtTisch();
   else{const c=cv.getContext("2d");c.clearRect(0,0,320,184);c.drawImage(gruen,0,0);document.getElementById("table").classList.remove("licht");}
 };
-function lichtTisch(nurSkin){
-  const cv=document.querySelector("#table canvas"),c=cv.getContext("2d");
+window.doomTischBild=(ziel,mode)=>{
+  const cv=document.querySelector("#table canvas");
+  ziel.clearRect(0,0,320,184);
+  if(mode==="licht")lichtTisch(false,ziel);
+  else if(mode==="aqua")aquaTisch(ziel);
+  else ziel.drawImage(gruen||cv,0,0);
+};
+function lichtTisch(nurSkin,ziel){
+  const cv=document.querySelector("#table canvas"),c=ziel||cv.getContext("2d");
   if(!gruen){gruen=document.createElement("canvas");gruen.width=320;gruen.height=184;gruen.getContext("2d").drawImage(cv,0,0);}
   const R=(x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(x,y,w,h);};
   const B=(x,y,w,h,r,f)=>{for(let j=0;j<h;j++){const d=Math.min(j,h-1-j),n=d<r?Math.round(r-Math.sqrt(r*r-(r-d-.5)**2)):0;R(x+n,y+j,w-2*n,1,f);}};
@@ -4177,7 +4304,7 @@ function lichtTisch(nurSkin){
   for(let x=42;x<278;x++){R(x,24,1,1,"#d9b552");R(x,158,1,1,"#d9b552");}
   for(let y=44;y<140;y++){R(24,y,1,1,"#d9b552");R(295,y,1,1,"#d9b552");}
   [[34,34],[285,34],[34,148],[285,148]].forEach(([x,y])=>{R(x-4,y,9,1,"#c79a2c");R(x,y-4,1,9,"#c79a2c");R(x-2,y-2,5,5,"#e9c766");R(x-1,y-1,3,3,"#fff2b8");});
-  if(nurSkin)return;
+  if(nurSkin||ziel)return;
   document.getElementById("table").classList.add("licht");
   window.doomDraw();
 }
